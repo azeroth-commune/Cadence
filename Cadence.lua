@@ -236,7 +236,8 @@ function ns.Rafraichir()
   f.total = total
 
   local T = math.max(total, 1)
-  local pas = T / 120 -- un segment tous les 3° du rond
+  local pas = T / 360 -- un segment par degré du rond
+  local function plein(t, u, t1) return math.min(u + pas * 0.6, t1) end -- chevauche le suivant : pas de joint visible
   -- Une courbe le long du rond (rayon), de t0 à t1, en petits segments jointifs ; couleur(t) → r, g, b[, a] ;
   -- tirets = un segment sur deux (l'attente).
   local function trait(nom, t0, t1, tirets, rayon, epaisseur, couleur)
@@ -244,9 +245,9 @@ function ns.Rafraichir()
     while t < t1 - 0.0001 do
       local u = math.min(t + pas, t1)
       i = i + 1
-      if not tirets or i % 2 == 1 then
+      if not tirets or math.floor(i / 4) % 2 == 0 then -- tirets de 4°
         local x0, y0 = point(t % T, T, rayon)
-        local x1, y1 = point(u % T, T, rayon)
+        local x1, y1 = point(plein(t, u, t1) % T, T, rayon)
         local l = pris(nom, function() return f.toile:CreateLine(nil, "ARTWORK") end)
         l:SetStartPoint("TOPLEFT", f, x0, y0)
         l:SetEndPoint("TOPLEFT", f, x1, y1)
@@ -263,7 +264,7 @@ function ns.Rafraichir()
   -- Le rond : chaque sort part au début de son arc (le premier pile à l'entrée, en haut de la jambe) ; l'arc est son
   -- incantation en doré vif, puis le reste de la recharge globale en doré pâle ; rouge s'il revient trop tôt.
   for _, a in ipairs(arcs) do
-    local fin = a.debut + a.duree - (#arcs > 1 and pas * 0.6 or 0) -- une petite coupure entre deux arcs
+    local fin = a.debut + a.duree - (#arcs > 1 and pas * 2 or 0) -- une petite coupure entre deux arcs
     trait("points", a.debut, fin, false, R, 4, function(t)
       if a.tropTot and not ns.enCombat then return 1, 0.2, 0.2 end
       if t < a.debut + a.incant then return 1, 0.82, 0 end
@@ -273,7 +274,7 @@ function ns.Rafraichir()
   -- L'attente (temps perdu à attendre une recharge) : un tiret gris fin juste avant le sort attendu.
   for _, a in ipairs(arcs) do
     if a.attente > 0.05 then
-      trait("attentes", a.debut - a.attente + pas * 0.3, a.debut - pas * 0.3, true, R, 2, function() return 0.6, 0.6, 0.6, 0.8 end)
+      trait("attentes", a.debut - a.attente + pas, a.debut - pas, true, R, 2, function() return 0.6, 0.6, 0.6, 0.8 end)
     end
   end
   for i, a in ipairs(arcs) do
