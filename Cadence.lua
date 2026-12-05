@@ -88,6 +88,26 @@ function ns.Repartir() ns.pos = { liste = "intro", i = 0 }; ns.aiguille = nil; n
 
 local function sec(x) return (format("%.1f", x):gsub("%.", ",")) end
 
+-- En construction (hors combat), ce que le rond dit, en phrases : les sorts pas prêts quand ils reviennent, ceux dont
+-- l'incantation retarde le Tir automatique. genants : { [id] = true }.
+function ns.Expliquer(arcs, genants)
+  if #arcs == 0 then return "" end
+  local l, vu = {}, {}
+  local function nom(id) return C_Spell.GetSpellName(id) or ("sort " .. id) end
+  for _, a in ipairs(arcs) do
+    if a.tropTot and not vu[a.id] then
+      vu[a.id] = true
+      l[#l + 1] = format("|cffff4040%s|r pas prêt : %s s de recharge, revient après %s s (manque %s s).",
+        nom(a.id), sec(a.recharge), sec(a.ecart), sec(a.recharge - a.ecart))
+    end
+  end
+  for id in pairs(genants) do
+    l[#l + 1] = format("|cffff4040%s|r : son incantation retarde le Tir automatique.", nom(id))
+  end
+  if #l == 0 then return "|cff80ff80Tout est prêt à chaque tour.|r" end
+  return table.concat(l, "\n")
+end
+
 -- Le point du rond à l'instant t d'un tour de durée total : on part de la gauche et on monte (sens horaire).
 local function point(t, total, r)
   local a = math.pi - 2 * math.pi * t / total
@@ -151,7 +171,7 @@ local function icone(liste, i, x, y, a)
   b.liste, b.i, b.id, b.arc = liste, i, liste[i], a
   b.tex:SetTexture(C_Spell.GetSpellTexture(liste[i]) or 134400)
   b.duree:SetText(a and sec(a.duree) or "")
-  b.bord:SetShown(a and a.tropTot or false)
+  b.bord:SetShown(a and a.tropTot and not ns.enCombat or false)
   local l, k = ns.Suivant()
   local fait = ns.pos.liste == liste.cle and ns.pos.i == i
   local suivant = l == liste.cle and k == i
@@ -195,7 +215,7 @@ function ns.Rafraichir()
   for _, a in ipairs(arcs) do
     local fin = a.debut + a.duree - (#arcs > 1 and pas * 0.7 or 0) -- une petite coupure entre deux arcs
     trait("points", a.debut, fin, 0, R, 3, function(t)
-      if a.tropTot then return 1, 0.2, 0.2 end
+      if a.tropTot and not ns.enCombat then return 1, 0.2, 0.2 end
       if t < a.debut + a.incant then return 1, 0.82, 0 end
       return 0.55, 0.45, 0.1
     end)
@@ -209,7 +229,7 @@ function ns.Rafraichir()
   -- où elle déborde sur le retour du sort dans le tour.
   local k = 0
   for _, a in ipairs(arcs) do
-    if a.recharge > GCD and k < 4 then
+    if a.recharge > GCD and k < 4 and not ns.enCombat then
       k = k + 1
       trait("recharges", a.debut, a.debut + math.min(a.recharge, 2 * T), 0, R - 18 - 7 * (k - 1), 2, function(t)
         if t - a.debut >= a.ecart then return 1, 0.25, 0.25 end
@@ -221,16 +241,17 @@ function ns.Rafraichir()
   -- Le Tir automatique, à l'extérieur : un point par tir (la vitesse de l'arme à distance), précédé de sa visée (0,5 s
   -- immobile) ; la visée en rouge si une incantation la chevauche (le tir part en retard).
   -- La vitesse de l'arme est secrète en combat : celle lue hors combat sert jusqu'à la fin du combat.
+  local genants = {}
   local vitesse = UnitRangedDamage("player")
   if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
   if total > 0 and vitesse and vitesse > 0 and #arcs > 0 then
     for t = 0, total - 0.001, vitesse do
       local gene = false
       for _, a in ipairs(arcs) do
-        if a.incant > 0 and chevauche(t - 0.5, t, a.debut, a.debut + a.incant) then gene = true end
+        if a.incant > 0 and chevauche(t - 0.5, t, a.debut, a.debut + a.incant) then gene = true; genants[a.id] = true end
       end
       local r, g, b = 0.6, 0.85, 1
-      if gene then r, g, b = 1, 0.25, 0.25 end
+      if gene and not ns.enCombat then r, g, b = 1, 0.25, 0.25 end
       trait("visees", t - 0.5, t, 0, R + 18, 2, function() return r, g, b end)
       local x, y = point(t % T, T, R + 18)
       point2(pris("tirs", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 6, r, g, b)
@@ -244,6 +265,8 @@ function ns.Rafraichir()
   for i = 1, n do icone(d.intro, i, CX - R, CY - JAMBE + (i - 0.5) * (JAMBE - R - 20) / n) end
   f.entree:SetPoint("CENTER", f, "TOPLEFT", CX - R, CY)
 
+  f.explication:SetShown(not ns.enCombat)
+  f.explication:SetText(ns.Expliquer(arcs, genants))
   f.centre:SetText(total > 0 and (sec(total) .. " s") or "")
   f.aide:SetText(total > 0 and "par tour" or "Glisse un sort\ndu grimoire ici")
   f.aideIntro:SetShown(n == 0)
@@ -251,7 +274,7 @@ end
 
 local function ouvrir()
   if f then f:SetShown(not f:IsShown()); db().ouvert = f:IsShown(); ns.Rafraichir(); return end
-  f = AzerothCommune.Fenetre("CadenceFrame", "Cadence", 300, 420, { redimensionnable = false })
+  f = AzerothCommune.Fenetre("CadenceFrame", "Cadence", 300, 480, { redimensionnable = false })
   -- Échap ne la ferme pas (elle reste ouverte en jouant) ; elle se rouvre au chargement si on l'avait laissée ouverte.
   tDeleteItem(UISpecialFrames, "CadenceFrame")
   db().ouvert = true
@@ -287,12 +310,18 @@ local function ouvrir()
     f.aiguille:SetEndPoint("TOPLEFT", f, x, y)
     f.bout:SetPoint("CENTER", f, "TOPLEFT", x, y)
   end)
+  -- L'explication, en construction seulement : à droite de la jambe, sous le rond.
+  f.explication = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.explication:SetPoint("TOPLEFT", f, "TOPLEFT", CX - R + 22, CY - R - 34)
+  f.explication:SetWidth(2 * R + 10)
+  f.explication:SetJustifyH("LEFT")
+  f.explication:SetSpacing(2)
   f.centre = f.toile:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   f.centre:SetPoint("CENTER", f, "TOPLEFT", CX, CY + 8)
   f.aide = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.aide:SetPoint("TOP", f.centre, "BOTTOM", 0, -2)
   f.aideIntro = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  f.aideIntro:SetPoint("LEFT", f, "TOPLEFT", CX - R + 10, CY - JAMBE + 30)
+  f.aideIntro:SetPoint("LEFT", f, "TOPLEFT", CX - R + 10, CY - JAMBE + 10)
   f.aideIntro:SetText("Intro : glisse un sort\nsur la jambe")
   f.aideIntro:SetJustifyH("LEFT")
   -- Les zones où l'on dépose : le rond (la boucle) et une bande le long de la jambe (l'intro).
@@ -316,9 +345,11 @@ local ev = CreateFrame("Frame")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then if db().ouvert then ouvrir() end
-  elseif e == "PLAYER_REGEN_ENABLED" then ns.Repartir() elseif id ~= 75 then ns.Lance(id) end
+  elseif e == "PLAYER_REGEN_DISABLED" then ns.enCombat = true; ns.Rafraichir() -- la vue de combat, épurée
+  elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir() elseif id ~= 75 then ns.Lance(id) end
 end)
 
 SLASH_CADENCE1 = "/cadence"

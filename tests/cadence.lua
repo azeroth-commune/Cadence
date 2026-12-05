@@ -55,3 +55,12 @@ test("Échap ne ferme pas Cadence", function()
     for _, n in ipairs(UISpecialFrames) do assertTrue(n ~= "CadenceFrame", "dans UISpecialFrames") end
     assertTrue(CadenceDB.ouvert)
 end)
+
+test("Expliquer : sort pas prêt, incantation qui retarde le Tir automatique, ou tout est prêt", function()
+    local info = function(id) local t = { [1] = { 1.5, 6, 0 }, [2] = { 1.7, 6, 1.7 }, [3] = { 1.5, 0, 0 } } return unpack(t[id]) end
+    local arcs = Cadence.Calculer({ 1, 3, 2 }, info)
+    local txt = Cadence.Expliquer(arcs, { [2] = true })
+    assertTrue(txt:find("manque 1,3 s") ~= nil, txt)
+    assertTrue(txt:find("retarde le Tir automatique") ~= nil, txt)
+    assertTrue(Cadence.Expliquer(Cadence.Calculer({ 3 }, info), {}):find("Tout est prêt") ~= nil)
+end)
