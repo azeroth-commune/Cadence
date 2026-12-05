@@ -178,35 +178,62 @@ function ns.Rafraichir()
   local arcs, total = ns.Calculer(d.boucle)
   f.total = total
 
-  -- Le rond : un trait de points, de la couleur de l'arc (rouge si le sort revient trop tôt), coupé entre deux arcs.
-  local N = 120
-  for k = 0, N - 1 do
-    local t = (k + 0.5) / N * math.max(total, 1)
-    local r, g, b = 0.45, 0.45, 0.45
-    for _, a in ipairs(arcs) do
-      if t >= a.debut and t < a.debut + a.duree then
-        local bord = math.min(t - a.debut, a.debut + a.duree - t) / total * N
-        if bord < 0.7 and #arcs > 1 then r = nil elseif a.tropTot then r, g, b = 1, 0.2, 0.2 else r, g, b = 1, 0.82, 0 end
-      end
-    end
-    if r then
-      local x, y = point(t, math.max(total, 1))
-      point2(pris("points", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 3, r, g, b)
+  local T = math.max(total, 1)
+  local pas = T / 120 -- un point tous les 3° du rond
+  local function trait(nom, t0, t1, r, rayon, taille, couleur)
+    for t = t0 + pas / 2, t1, pas do
+      local x, y = point(t % T, T, rayon)
+      point2(pris(nom, function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, taille, couleur(t))
     end
   end
+  local function chevauche(a1, a2, b1, b2)
+    for _, k in ipairs({ -T, 0, T }) do if a1 < b2 + k and b1 + k < a2 then return true end end
+  end
+
+  -- Le rond : chaque sort part au début de son arc (le premier pile à l'entrée, en haut de la jambe) ; l'arc est son
+  -- incantation en doré vif, puis le reste de la recharge globale en doré pâle ; rouge s'il revient trop tôt.
+  for _, a in ipairs(arcs) do
+    local fin = a.debut + a.duree - (#arcs > 1 and pas * 0.7 or 0) -- une petite coupure entre deux arcs
+    trait("points", a.debut, fin, 0, R, 3, function(t)
+      if a.tropTot then return 1, 0.2, 0.2 end
+      if t < a.debut + a.incant then return 1, 0.82, 0 end
+      return 0.55, 0.45, 0.1
+    end)
+  end
   for i, a in ipairs(arcs) do
-    local x, y = point(a.debut + a.duree / 2, total)
+    local x, y = point(a.debut, T)
     icone(d.boucle, i, x, y, a)
   end
 
-  -- Le Tir automatique en graduations, à l'extérieur du rond, une par tir (la vitesse de l'arme à distance).
+  -- Les recharges, à l'intérieur, un anneau par sort qui en a une : du lancer jusqu'à la fin de sa recharge ; rouge là
+  -- où elle déborde sur le retour du sort dans le tour.
+  local k = 0
+  for _, a in ipairs(arcs) do
+    if a.recharge > GCD and k < 4 then
+      k = k + 1
+      trait("recharges", a.debut, a.debut + math.min(a.recharge, 2 * T), 0, R - 18 - 7 * (k - 1), 2, function(t)
+        if t - a.debut >= a.ecart then return 1, 0.25, 0.25 end
+        return 0.45, 0.7, 1
+      end)
+    end
+  end
+
+  -- Le Tir automatique, à l'extérieur : un point par tir (la vitesse de l'arme à distance), précédé de sa visée (0,5 s
+  -- immobile) ; la visée en rouge si une incantation la chevauche (le tir part en retard).
   -- La vitesse de l'arme est secrète en combat : celle lue hors combat sert jusqu'à la fin du combat.
   local vitesse = UnitRangedDamage("player")
   if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
   if total > 0 and vitesse and vitesse > 0 and #arcs > 0 then
     for t = 0, total - 0.001, vitesse do
-      local x, y = point(t, total, R + 22)
-      point2(pris("tirs", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 5, 0.6, 0.85, 1)
+      local gene = false
+      for _, a in ipairs(arcs) do
+        if a.incant > 0 and chevauche(t - 0.5, t, a.debut, a.debut + a.incant) then gene = true end
+      end
+      local r, g, b = 0.6, 0.85, 1
+      if gene then r, g, b = 1, 0.25, 0.25 end
+      trait("visees", t - 0.5, t, 0, R + 18, 2, function() return r, g, b end)
+      local x, y = point(t % T, T, R + 18)
+      point2(pris("tirs", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 6, r, g, b)
     end
   end
 
