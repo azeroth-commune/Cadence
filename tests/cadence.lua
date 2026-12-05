@@ -37,3 +37,14 @@ test("Lance : l'intro puis la boucle qui tourne ; un sort de la boucle hors ordr
     Cadence.Repartir()
     assertEquals("intro", (Cadence.Suivant()))
 end)
+
+test("Aiguille : calée sur le sort de la boucle lancé (fin de son incantation), absente avant la boucle et après Repartir", function()
+    CadenceDB = { intro = { 1130 }, boucle = { 3044, 1978 } }
+    Cadence.Repartir()
+    Cadence.Lance(1130)
+    assertEquals(nil, Cadence.aiguille)
+    Cadence.Lance(1978)
+    assertEquals(1.5, Cadence.aiguille.t) -- 2e arc, sort instantané dans le simulateur
+    Cadence.Repartir()
+    assertEquals(nil, Cadence.aiguille)
+end)

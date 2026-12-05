@@ -13,7 +13,8 @@ local JAMBE = 230 -- longueur de la jambe sous le centre du rond
 function ns.Info(id)
   local i = C_Spell.GetSpellInfo(id)
   local cd = GetSpellBaseCooldown and GetSpellBaseCooldown(id) or 0
-  return math.max((i and i.castTime or 0) / 1000, GCD), (cd or 0) / 1000
+  local incant = (i and i.castTime or 0) / 1000
+  return math.max(incant, GCD), (cd or 0) / 1000, incant
 end
 
 -- La boucle calculée : pour chaque sort, son début, sa durée, sa recharge et l'écart jusqu'à son retour (le tour entier
@@ -22,8 +23,8 @@ function ns.Calculer(ids, info)
   info = info or ns.Info
   local arcs, t = {}, 0
   for i, id in ipairs(ids) do
-    local d, cd = info(id)
-    arcs[i] = { id = id, debut = t, duree = d, recharge = cd }
+    local d, cd, incant = info(id)
+    arcs[i] = { id = id, debut = t, duree = d, recharge = cd, incant = incant or 0 }
     t = t + d
   end
   for i, a in ipairs(arcs) do
@@ -72,10 +73,17 @@ function ns.Lance(id)
       if meme(v, id) then ns.pos = { liste = "boucle", i = k }; break end
     end
   end
+  -- L'aiguille se cale sur le sort de la boucle qui vient de partir (à la fin de son incantation : c'est là que le jeu
+  -- l'annonce), puis tourne en temps réel.
+  if ns.pos.liste == "boucle" and ns.pos.i > 0 then
+    local arcs = ns.Calculer(d.boucle)
+    local a = arcs[ns.pos.i]
+    ns.aiguille = { t = a.debut + a.incant, depart = GetTime() }
+  end
   ns.Rafraichir()
 end
 
-function ns.Repartir() ns.pos = { liste = "intro", i = 0 }; ns.Rafraichir() end
+function ns.Repartir() ns.pos = { liste = "intro", i = 0 }; ns.aiguille = nil; ns.Rafraichir() end
 
 local function sec(x) return (format("%.1f", x):gsub("%.", ",")) end
 
@@ -167,6 +175,7 @@ function ns.Rafraichir()
   for _, p in pairs(pools) do for i = 1, #p do p[i]:Hide() end p.n = 0 end
   local d = db()
   local arcs, total = ns.Calculer(d.boucle)
+  f.total = total
 
   -- Le rond : un trait de points, de la couleur de l'arc (rouge si le sort revient trop tôt), coupé entre deux arcs.
   local N = 120
@@ -223,6 +232,24 @@ local function ouvrir()
   f.entree = f.toile:CreateTexture(nil, "ARTWORK")
   f.entree:SetSize(8, 8)
   f.entree:SetColorTexture(1, 1, 1)
+  -- L'aiguille : un trait du centre au rond, et un point au bout ; elle tourne tant que la boucle est en cours.
+  f.aiguille = f.toile:CreateLine(nil, "ARTWORK") -- sous la durée du tour
+  f.aiguille:SetThickness(2)
+  f.aiguille:SetColorTexture(1, 1, 1, 0.7)
+  f.bout = f.toile:CreateTexture(nil, "OVERLAY")
+  f.bout:SetSize(9, 9)
+  f.bout:SetColorTexture(1, 1, 1)
+  f.toile:SetScript("OnUpdate", function()
+    local a, total = ns.aiguille, f.total or 0
+    local on = a ~= nil and total > 0
+    f.aiguille:SetShown(on)
+    f.bout:SetShown(on)
+    if not on then return end
+    local x, y = point((a.t + GetTime() - a.depart) % total, total, R - 6)
+    f.aiguille:SetStartPoint("TOPLEFT", f, CX, CY)
+    f.aiguille:SetEndPoint("TOPLEFT", f, x, y)
+    f.bout:SetPoint("CENTER", f, "TOPLEFT", x, y)
+  end)
   f.centre = f.toile:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   f.centre:SetPoint("CENTER", f, "TOPLEFT", CX, CY + 8)
   f.aide = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
