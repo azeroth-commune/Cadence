@@ -199,7 +199,9 @@ function ns.Rafraichir()
   end
 
   -- Le Tir automatique en graduations, à l'extérieur du rond, une par tir (la vitesse de l'arme à distance).
+  -- La vitesse de l'arme est secrète en combat : celle lue hors combat sert jusqu'à la fin du combat.
   local vitesse = UnitRangedDamage("player")
+  if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
   if total > 0 and vitesse and vitesse > 0 and #arcs > 0 then
     for t = 0, total - 0.001, vitesse do
       local x, y = point(t, total, R + 22)
