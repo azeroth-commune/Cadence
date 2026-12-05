@@ -1,0 +1,209 @@
+-- Cadence : la rotation dessinée en rho. La jambe porte l'intro (jouée une fois, de bas en haut), le rond porte la boucle
+-- (le sens des aiguilles d'une montre, depuis le point d'entrée, à gauche, où la jambe arrive par la tangente). Le rond
+-- garde sa taille : chaque sort y prend un arc à sa durée, et la durée du tour s'affiche au centre.
+-- Glossaire : research/rotation-graphe/CONTEXT.md (atelier).
+local _, ns = ...
+_G.Cadence = ns -- pour les tests du simulateur
+
+local GCD = 1.5
+local R, CX, CY = 90, 150, -150 -- le rond : rayon, centre (depuis le haut à gauche de la fenêtre)
+local JAMBE = 230 -- longueur de la jambe sous le centre du rond
+
+-- Durée d'un sort dans le tour (son incantation, au moins la recharge globale) et sa recharge propre, en secondes.
+function ns.Info(id)
+  local i = C_Spell.GetSpellInfo(id)
+  local cd = GetSpellBaseCooldown and GetSpellBaseCooldown(id) or 0
+  return math.max((i and i.castTime or 0) / 1000, GCD), (cd or 0) / 1000
+end
+
+-- La boucle calculée : pour chaque sort, son début, sa durée, sa recharge et l'écart jusqu'à son retour (le tour entier
+-- s'il n'y est qu'une fois) ; tropTot quand il revient avant la fin de sa recharge. info(id) → durée, recharge.
+function ns.Calculer(ids, info)
+  info = info or ns.Info
+  local arcs, t = {}, 0
+  for i, id in ipairs(ids) do
+    local d, cd = info(id)
+    arcs[i] = { id = id, debut = t, duree = d, recharge = cd }
+    t = t + d
+  end
+  for i, a in ipairs(arcs) do
+    a.ecart = t
+    for k = 1, #arcs - 1 do
+      local b = arcs[(i + k - 1) % #arcs + 1]
+      if b.id == a.id then a.ecart = (b.debut - a.debut) % t; break end
+    end
+    a.tropTot = a.recharge > GCD and a.ecart < a.recharge - 0.001
+  end
+  return arcs, t
+end
+
+local function db()
+  CadenceDB = CadenceDB or {}
+  CadenceDB.intro = CadenceDB.intro or {}
+  CadenceDB.boucle = CadenceDB.boucle or {}
+  return CadenceDB
+end
+
+local function sec(x) return (format("%.1f", x):gsub("%.", ",")) end
+
+-- Le point du rond à l'instant t d'un tour de durée total : on part de la gauche et on monte (sens horaire).
+local function point(t, total, r)
+  local a = math.pi - 2 * math.pi * t / total
+  return CX + (r or R) * math.cos(a), CY + (r or R) * math.sin(a)
+end
+
+local f, pools = nil, {}
+local function pris(nom, creer)
+  local p = pools[nom] or { n = 0 }
+  pools[nom] = p
+  p.n = p.n + 1
+  p[p.n] = p[p.n] or creer()
+  p[p.n]:Show()
+  return p[p.n]
+end
+
+local function point2(tex, x, y, taille, r, g, b)
+  tex:SetSize(taille, taille)
+  tex:ClearAllPoints()
+  tex:SetPoint("CENTER", f, "TOPLEFT", x, y)
+  tex:SetColorTexture(r, g, b)
+end
+
+-- Un sort posé : son icône, sa durée dessous, la vraie bulle du sort, clic droit pour le retirer.
+local function icone(liste, i, x, y, a)
+  local b = pris("icones", function()
+    local b = CreateFrame("Button", nil, f.toile)
+    b:SetSize(28, 28)
+    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex:SetAllPoints()
+    b.bord = b:CreateTexture(nil, "OVERLAY")
+    b.bord:SetPoint("TOPLEFT", -2, 2)
+    b.bord:SetPoint("BOTTOMRIGHT", 2, -2)
+    b.bord:SetColorTexture(1, 0.1, 0.1, 0.9)
+    b.bord:SetDrawLayer("BACKGROUND")
+    b.duree = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.duree:SetPoint("BOTTOM", 0, -10)
+    b:RegisterForClicks("RightButtonUp")
+    b:SetScript("OnClick", function(self) table.remove(self.liste, self.i); ns.Rafraichir() end)
+    b:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetSpellByID(self.id)
+      local a = self.arc
+      if a then
+        GameTooltip:AddLine(format("Dans le tour : %s s", sec(a.duree)), 1, 1, 1)
+        if a.recharge > GCD then
+          GameTooltip:AddLine(format("Recharge %s s, revient après %s s", sec(a.recharge), sec(a.ecart)),
+            a.tropTot and 1 or 0.6, a.tropTot and 0.2 or 1, a.tropTot and 0.2 or 0.6)
+        end
+      end
+      GameTooltip:AddLine("Clic droit : retirer", 0.6, 0.6, 0.6)
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:SetScript("OnReceiveDrag", function(self) ns.Deposer(self.liste, self.i) end)
+    return b
+  end)
+  b.liste, b.i, b.id, b.arc = liste, i, liste[i], a
+  b.tex:SetTexture(C_Spell.GetSpellTexture(liste[i]) or 134400)
+  b.duree:SetText(a and sec(a.duree) or "")
+  b.bord:SetShown(a and a.tropTot or false)
+  b:ClearAllPoints()
+  b:SetPoint("CENTER", f, "TOPLEFT", x, y)
+end
+
+-- Le sort tenu au curseur (pris dans le grimoire ou une barre), ajouté à la liste (avant la position avant, sinon au bout).
+function ns.Deposer(liste, avant)
+  local type_, a, _, d = GetCursorInfo()
+  local id = type_ == "spell" and (d or a) or nil
+  if not id then return end
+  ClearCursor()
+  table.insert(liste, avant or #liste + 1, id)
+  ns.Rafraichir()
+end
+
+function ns.Rafraichir()
+  if not f or not f:IsShown() then return end
+  for _, p in pairs(pools) do for i = 1, #p do p[i]:Hide() end p.n = 0 end
+  local d = db()
+  local arcs, total = ns.Calculer(d.boucle)
+
+  -- Le rond : un trait de points, de la couleur de l'arc (rouge si le sort revient trop tôt), coupé entre deux arcs.
+  local N = 120
+  for k = 0, N - 1 do
+    local t = (k + 0.5) / N * math.max(total, 1)
+    local r, g, b = 0.45, 0.45, 0.45
+    for _, a in ipairs(arcs) do
+      if t >= a.debut and t < a.debut + a.duree then
+        local bord = math.min(t - a.debut, a.debut + a.duree - t) / total * N
+        if bord < 0.7 and #arcs > 1 then r = nil elseif a.tropTot then r, g, b = 1, 0.2, 0.2 else r, g, b = 1, 0.82, 0 end
+      end
+    end
+    if r then
+      local x, y = point(t, math.max(total, 1))
+      point2(pris("points", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 3, r, g, b)
+    end
+  end
+  for i, a in ipairs(arcs) do
+    local x, y = point(a.debut + a.duree / 2, total)
+    icone(d.boucle, i, x, y, a)
+  end
+
+  -- Le Tir automatique en graduations, à l'extérieur du rond, une par tir (la vitesse de l'arme à distance).
+  local vitesse = UnitRangedDamage("player")
+  if total > 0 and vitesse and vitesse > 0 and #arcs > 0 then
+    for t = 0, total - 0.001, vitesse do
+      local x, y = point(t, total, R + 22)
+      point2(pris("tirs", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 5, 0.6, 0.85, 1)
+    end
+  end
+
+  -- La jambe : un trait du bas jusqu'au point d'entrée (à gauche du rond), l'intro dessus, lue de bas en haut.
+  f.jambe:SetPoint("TOP", f, "TOPLEFT", CX - R, CY)
+  f.jambe:SetPoint("BOTTOM", f, "TOPLEFT", CX - R, CY - JAMBE)
+  local n = #d.intro -- l'intro sous le rond, pour ne pas chevaucher la boucle
+  for i = 1, n do icone(d.intro, i, CX - R, CY - JAMBE + (i - 0.5) * (JAMBE - R - 20) / n) end
+  f.entree:SetPoint("CENTER", f, "TOPLEFT", CX - R, CY)
+
+  f.centre:SetText(total > 0 and (sec(total) .. " s") or "")
+  f.aide:SetText(total > 0 and "par tour" or "Glisse un sort\ndu grimoire ici")
+  f.aideIntro:SetShown(n == 0)
+end
+
+local function ouvrir()
+  if f then f:SetShown(not f:IsShown()); ns.Rafraichir(); return end
+  f = AzerothCommune.Fenetre("CadenceFrame", "Cadence", 300, 420, { redimensionnable = false })
+  -- La toile, au-dessus du fond intérieur du cadre (qui cachait les traits) ; elle laisse passer la souris aux zones.
+  f.toile = CreateFrame("Frame", nil, f)
+  f.toile:SetAllPoints()
+  f.toile:SetFrameLevel(f:GetFrameLevel() + 10)
+  f.jambe = f.toile:CreateTexture(nil, "BACKGROUND")
+  f.jambe:SetWidth(3)
+  f.jambe:SetColorTexture(0.45, 0.45, 0.45)
+  f.entree = f.toile:CreateTexture(nil, "ARTWORK")
+  f.entree:SetSize(8, 8)
+  f.entree:SetColorTexture(1, 1, 1)
+  f.centre = f.toile:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  f.centre:SetPoint("CENTER", f, "TOPLEFT", CX, CY + 8)
+  f.aide = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.aide:SetPoint("TOP", f.centre, "BOTTOM", 0, -2)
+  f.aideIntro = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.aideIntro:SetPoint("LEFT", f, "TOPLEFT", CX - R + 10, CY - JAMBE + 30)
+  f.aideIntro:SetText("Intro : glisse un sort\nsur la jambe")
+  f.aideIntro:SetJustifyH("LEFT")
+  -- Les zones où l'on dépose : le rond (la boucle) et une bande le long de la jambe (l'intro).
+  local function zone(liste, ...)
+    local z = CreateFrame("Button", nil, f)
+    z:SetPoint(...)
+    z:SetScript("OnReceiveDrag", function() ns.Deposer(db()[liste]) end)
+    z:SetScript("OnClick", function() ns.Deposer(db()[liste]) end)
+    return z
+  end
+  zone("boucle", "TOPLEFT", f, "TOPLEFT", CX - R - 20, CY + R + 20):SetSize(2 * R + 40, 2 * R + 40)
+  zone("intro", "TOPLEFT", f, "TOPLEFT", CX - R - 20, CY - R - 20):SetSize(40, JAMBE - R + 10)
+  f:HookScript("OnShow", ns.Rafraichir)
+  f:Show()
+end
+ns.Ouvrir = ouvrir
+
+SLASH_CADENCE1 = "/cadence"
+SlashCmdList.CADENCE = ouvrir

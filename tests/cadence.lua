@@ -1,0 +1,23 @@
+-- Tests de Cadence dans wow-ui-sim (tools/sim.sh test Cadence).
+local function info(t) return function(id) return t[id][1], t[id][2] end end
+local SORTS = { [1] = { 1.5, 6 }, [2] = { 2.5, 0 }, [3] = { 1.5, 0 } }
+
+test("Calculer : durée du tour, début des arcs, retour d'un sort", function()
+    local arcs, total = Cadence.Calculer({ 1, 2 }, info(SORTS))
+    assertEquals(4, total)
+    assertEquals(1.5, arcs[2].debut)
+    assertEquals(4, arcs[1].ecart)
+    assertTrue(arcs[1].tropTot, "recharge 6 s dans un tour de 4 s")
+    arcs = Cadence.Calculer({ 1, 2, 3, 2 }, info(SORTS))
+    assertTrue(not arcs[1].tropTot, "tour de 8 s")
+    assertEquals(4, arcs[2].ecart) -- le 2 revient au 4e arc
+end)
+
+test("/cadence : la fenêtre montre le rho, une icône par sort, la durée du tour au centre", function()
+    CadenceDB = { intro = { 1130 }, boucle = { 3044, 1978 } }
+    SlashCmdList.CADENCE("")
+    assertTrue(CadenceFrame:IsShown())
+    local n = 0
+    for _, c in ipairs({ CadenceFrame.toile:GetChildren() }) do if c.id and c:IsShown() then n = n + 1 end end
+    assertEquals(3, n)
+end)
