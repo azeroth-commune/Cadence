@@ -74,11 +74,12 @@ function ns.Lance(id)
     end
   end
   -- L'aiguille se cale sur le sort de la boucle qui vient de partir (à la fin de son incantation : c'est là que le jeu
-  -- l'annonce), puis tourne en temps réel.
+  -- l'annonce), tourne en temps réel jusqu'au bout de son arc, et y attend le sort suivant : elle suit la rotation,
+  -- pas l'horloge, et ne prend jamais d'avance sur ce qu'on a joué.
   if ns.pos.liste == "boucle" and ns.pos.i > 0 then
     local arcs = ns.Calculer(d.boucle)
     local a = arcs[ns.pos.i]
-    ns.aiguille = { t = a.debut + a.incant, depart = GetTime() }
+    ns.aiguille = { t = a.debut + a.incant, fin = a.debut + a.duree, depart = GetTime() }
   end
   ns.Rafraichir()
 end
@@ -251,7 +252,10 @@ local function ouvrir()
     f.aiguille:SetShown(on)
     f.bout:SetShown(on)
     if not on then return end
-    local x, y = point((a.t + GetTime() - a.depart) % total, total, R - 6)
+    local t = a.t + GetTime() - a.depart
+    local attend = t >= a.fin -- au bout de l'arc : le sort suivant est en retard, l'aiguille passe à l'orange
+    f.aiguille:SetColorTexture(1, attend and 0.55 or 1, attend and 0.1 or 1, attend and 0.9 or 0.7)
+    local x, y = point(math.min(t, a.fin) % total, total, R - 6)
     f.aiguille:SetStartPoint("TOPLEFT", f, CX, CY)
     f.aiguille:SetEndPoint("TOPLEFT", f, x, y)
     f.bout:SetPoint("CENTER", f, "TOPLEFT", x, y)
