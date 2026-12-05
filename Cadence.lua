@@ -6,6 +6,8 @@ local _, ns = ...
 _G.Cadence = ns -- pour les tests du simulateur
 
 local GCD = 1.5
+local TIR = 75 -- le Tir automatique : hors recharge globale, il part tout seul à la vitesse de l'arme
+local VISEE = 0.5 -- sa visée, immobile, avant chaque tir
 local R, CX, CY = 90, 150, -150 -- le rond : rayon, centre (depuis le haut à gauche de la fenêtre)
 local JAMBE = 230 -- longueur de la jambe sous le centre du rond
 
@@ -31,7 +33,7 @@ end
 -- recharge propre, en secondes.
 function ns.Info(e)
   local id = ns.Sort(e)
-  if not id then return 0, 0, 0 end
+  if not id or id == TIR then return 0, 0, 0 end
   local i = C_Spell.GetSpellInfo(id)
   local cd = GetSpellBaseCooldown and GetSpellBaseCooldown(id) or 0
   local incant = (i and i.castTime or 0) / 1000
@@ -116,6 +118,7 @@ function ns.Lance(id)
     l, i = ns.Suivant()
   end
   if l and meme(d[l][i], id) then ns.pos = { liste = l, i = i }
+  elseif id == TIR then ns.pos = avant; return -- un tir de plus : seul celui de l'intro compte
   else
     ns.pos = avant
     for k, v in ipairs(d.boucle) do
@@ -163,6 +166,25 @@ function ns.Expliquer(arcs, genants)
   if perdu > 0 then l[#l + 1] = format("|cffff8040Temps perdu : %s s par tour.|r", sec(perdu)) end
   if #l == 0 then return "|cff80ff80Tout est prêt à chaque tour.|r" end
   return table.concat(l, "\n")
+end
+
+-- Les tirs automatiques du premier tour de la boucle, en secondes depuis l'entrée. Le Tir automatique posé dans l'intro
+-- donne leur cadence : son premier tir part après la visée, et les sorts de l'intro qui le suivent décalent d'autant
+-- l'entrée dans la boucle. Sans lui, le premier tir tombe à l'entrée. ponytail: le premier tour seulement ; un tour qui
+-- n'est pas un multiple de la vitesse fait glisser les tirs d'un tour à l'autre.
+function ns.Tirs(intro, total, vitesse, info)
+  info = info or ns.Info
+  local premier = 0
+  for j, e in ipairs(intro) do
+    if ns.Sort(e) == TIR then
+      premier = VISEE
+      for k = j + 1, #intro do premier = premier - info(intro[k]) end
+    end
+  end
+  local t, out = premier, {}
+  while t < 0 do t = t + vitesse end
+  while t < total - 0.001 do out[#out + 1] = t; t = t + vitesse end
+  return out
 end
 
 -- Le point du rond à l'instant t d'un tour de durée total : on part de la gauche et on monte (sens horaire).
@@ -385,14 +407,14 @@ function ns.Rafraichir()
   local vitesse = UnitRangedDamage("player")
   if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
   if total > 0 and vitesse and vitesse > 0 and #arcs > 0 then
-    for t = 0, total - 0.001, vitesse do
+    for _, t in ipairs(ns.Tirs(d.intro, total, vitesse)) do
       local gene = false
       for _, a in ipairs(arcs) do
-        if a.incant > 0 and chevauche(t - 0.5, t, a.debut, a.debut + a.incant) then gene = true; genants[a.id] = true end
+        if a.incant > 0 and chevauche(t - VISEE, t, a.debut, a.debut + a.incant) then gene = true; genants[a.id] = true end
       end
       local r, g, b = 0.6, 0.85, 1
       if gene and not ns.enCombat then r, g, b = 1, 0.25, 0.25 end
-      trait("visees", t - 0.5, t, false, R + 18, 3, function() return r, g, b end)
+      trait("visees", t - VISEE, t, false, R + 18, 3, function() return r, g, b end)
       local x, y = point(t % T, T, R + 18)
       point2(pris("tirs", rond), x, y, 8, r, g, b)
     end
@@ -495,7 +517,7 @@ ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then if db().ouvert then ouvrir() end
   elseif e == "PLAYER_REGEN_DISABLED" then ns.enCombat = true; ns.Rafraichir() -- la vue de combat, épurée
-  elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir() elseif id ~= 75 then ns.Lance(id) end
+  elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir() else ns.Lance(id) end
 end)
 
 SLASH_CADENCE1 = "/cadence"

@@ -101,3 +101,12 @@ test("Macros : sans sort, pas de temps et passée par le suivi ; avec sort, elle
         assertEquals("m:Engage", CadenceDB.boucle[1])
     end)
 end)
+
+test("Tirs : sans Tir automatique dans l'intro, le premier à l'entrée ; posé dans l'intro, décalé par les sorts qui le suivent", function()
+    local info = function(e) if e == 75 then return 0, 0, 0 end return 1.5, 0, 0 end
+    local t = Cadence.Tirs({}, 6, 2.5, info)
+    assertEquals(3, #t); assertEquals(0, t[1]); assertEquals(5, t[3])
+    t = Cadence.Tirs({ 75, 5116 }, 6, 2.5, info) -- premier tir à 0,5 - 1,5 = -1 → 1,5 dans la boucle
+    assertEquals(1.5, t[1]); assertEquals(4, t[2]); assertEquals(2, #t)
+    assertEquals(0, (Cadence.Info(75)))
+end)
