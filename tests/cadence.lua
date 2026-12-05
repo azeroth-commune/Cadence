@@ -69,3 +69,35 @@ test("Expliquer : sort pas prêt, incantation qui retarde le Tir automatique, ou
     assertTrue(txt:find("retarde le Tir automatique") ~= nil, txt)
     assertTrue(Cadence.Expliquer(Cadence.Calculer({ 3 }, info), {}):find("Tout est prêt") ~= nil)
 end)
+
+-- Les macros du joueur, simulées : { nom = { sort = id ou nil, corps = "..." } }.
+local function avecMacros(m, fn)
+    local g = { GetMacroIndexByName, GetMacroSpell, GetMacroInfo, GetCursorInfo, ClearCursor }
+    local noms = {}
+    for nom in pairs(m) do noms[#noms + 1] = nom end
+    GetMacroIndexByName = function(nom) for i, n in ipairs(noms) do if n == nom then return i end end return 0 end
+    GetMacroSpell = function(i) return m[noms[i]].sort end
+    GetMacroInfo = function(x) local nom = type(x) == "number" and noms[x] or x return nom, 136243, m[nom].corps end
+    ClearCursor = function() end
+    local ok, err = pcall(fn, function(nom) GetCursorInfo = function() return "macro", GetMacroIndexByName(nom) end end)
+    GetMacroIndexByName, GetMacroSpell, GetMacroInfo, GetCursorInfo, ClearCursor = unpack(g)
+    assert(ok, err)
+end
+
+test("Macros : sans sort, pas de temps et passée par le suivi ; avec sort, elle vaut ce sort ; une séquence est refusée", function()
+    avecMacros({ Engage = { corps = "/tar\n/petattack" }, Tir = { sort = 3044, corps = "/cast Tir" },
+                 Seq = { corps = "/castsequence a, b" } }, function(tenir)
+        assertEquals(0, (Cadence.Info("m:Engage")))
+        assertEquals(3044, Cadence.Sort("m:Tir"))
+        CadenceDB = { intro = { "m:Engage", 5116 }, boucle = { "m:Tir" } }
+        Cadence.Repartir()
+        Cadence.Lance(5116)
+        assertEquals(2, Cadence.pos.i) -- l'Engage est passé
+        Cadence.Lance(3044)
+        assertEquals("boucle", Cadence.pos.liste)
+        tenir("Seq"); Cadence.Deposer(CadenceDB.boucle)
+        assertEquals(1, #CadenceDB.boucle)
+        tenir("Engage"); Cadence.Deposer(CadenceDB.boucle, 1)
+        assertEquals("m:Engage", CadenceDB.boucle[1])
+    end)
+end)

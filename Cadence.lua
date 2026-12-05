@@ -9,8 +9,29 @@ local GCD = 1.5
 local R, CX, CY = 90, 150, -150 -- le rond : rayon, centre (depuis le haut à gauche de la fenêtre)
 local JAMBE = 230 -- longueur de la jambe sous le centre du rond
 
--- Durée d'un sort dans le tour (son incantation, au moins la recharge globale) et sa recharge propre, en secondes.
-function ns.Info(id)
+-- Une entrée du rho : un sort (son id) ou une macro ("m:<nom>"). Une macro vaut le sort qu'elle lance (GetMacroSpell) ;
+-- sans sort (cibler, envoyer le familier), elle ne prend pas de temps et le jeu ne l'annonce pas.
+local function macro(e) return type(e) == "string" and e:match("^m:(.*)") or nil end
+function ns.Sort(e)
+  local m = macro(e)
+  if not m then return e end
+  local i = GetMacroIndexByName(m)
+  if not i or i == 0 then return nil end
+  local a, _, c = GetMacroSpell(i)
+  return type(a) == "number" and a or c -- l'id, en tête ou en 3e selon le client
+end
+function ns.Nom(e) return macro(e) or C_Spell.GetSpellName(e) or ("sort " .. tostring(e)) end
+function ns.Icone(e)
+  local m = macro(e)
+  if m then return select(2, GetMacroInfo(m)) or 134400 end
+  return C_Spell.GetSpellTexture(e) or 134400
+end
+
+-- Durée d'une entrée dans le tour (son incantation, au moins la recharge globale ; 0 pour une macro sans sort) et sa
+-- recharge propre, en secondes.
+function ns.Info(e)
+  local id = ns.Sort(e)
+  if not id then return 0, 0, 0 end
   local i = C_Spell.GetSpellInfo(id)
   local cd = GetSpellBaseCooldown and GetSpellBaseCooldown(id) or 0
   local incant = (i and i.castTime or 0) / 1000
@@ -76,7 +97,9 @@ function ns.Suivant()
   return "boucle", p.liste == "intro" and 1 or p.i % #d.boucle + 1
 end
 
-local function meme(a, b)
+local function meme(e, b)
+  local a = ns.Sort(e)
+  if not a then return false end
   if a == b then return true end
   local na = C_Spell.GetSpellName(a)
   return na ~= nil and na == C_Spell.GetSpellName(b) -- un autre rang du même sort
@@ -85,9 +108,16 @@ end
 -- Un sort lancé : s'il est l'attendu, on avance ; sinon, s'il est dans la boucle, on y saute ; sinon rien ne bouge.
 function ns.Lance(id)
   local d = db()
+  local avant = ns.pos
   local l, i = ns.Suivant()
+  for _ = 1, 5 do -- une macro sans sort (que le jeu n'annonce pas) est passée : on regarde la suivante
+    if not l or ns.Sort(d[l][i]) then break end
+    ns.pos = { liste = l, i = i }
+    l, i = ns.Suivant()
+  end
   if l and meme(d[l][i], id) then ns.pos = { liste = l, i = i }
   else
+    ns.pos = avant
     for k, v in ipairs(d.boucle) do
       if meme(v, id) then ns.pos = { liste = "boucle", i = k }; break end
     end
@@ -112,7 +142,7 @@ local function sec(x) return (format("%.1f", x):gsub("%.", ",")) end
 function ns.Expliquer(arcs, genants)
   if #arcs == 0 then return "" end
   local l, vu = {}, {}
-  local function nom(id) return C_Spell.GetSpellName(id) or ("sort " .. id) end
+  local nom = ns.Nom
   for _, a in ipairs(arcs) do
     if a.tropTot and not vu[a.id] then
       vu[a.id] = true
@@ -189,7 +219,9 @@ local function icone(liste, i, x, y, a)
     b:SetScript("OnClick", function(self) table.remove(self.liste, self.i); ns.Repartir() end)
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:SetSpellByID(self.id)
+      local sort = ns.Sort(self.id)
+      if sort then GameTooltip:SetSpellByID(sort) else GameTooltip:SetText(ns.Nom(self.id)) end
+      if type(self.id) == "string" then GameTooltip:AddLine("Macro : " .. ns.Nom(self.id), 0.6, 0.8, 1) end
       local a = self.arc
       if a then
         GameTooltip:AddLine(format("Dans le tour : %s s", sec(a.duree)), 1, 1, 1)
@@ -206,7 +238,7 @@ local function icone(liste, i, x, y, a)
     return b
   end)
   b.liste, b.i, b.id, b.arc = liste, i, liste[i], a
-  b.tex:SetTexture(C_Spell.GetSpellTexture(liste[i]) or 134400)
+  b.tex:SetTexture(ns.Icone(liste[i]))
   b.duree:SetText(a and sec(a.duree) or "")
   b.bord:SetShown(a and a.tropTot and not ns.enCombat or false)
   local l, k = ns.Suivant()
@@ -218,10 +250,53 @@ local function icone(liste, i, x, y, a)
   b:SetPoint("CENTER", f, "TOPLEFT", x, y)
 end
 
--- Le sort tenu au curseur (pris dans le grimoire ou une barre), ajouté à la liste (avant la position avant, sinon au bout).
-function ns.Deposer(liste, avant)
+-- Une encre : un petit carré où glisser un sort ou une macro, inséré à la place pos de la liste (en construction).
+local function encre(liste, pos, x, y)
+  local b = pris("encres", function()
+    local b = CreateFrame("Button", nil, f.toile)
+    b:SetSize(12, 12)
+    local cadre = b:CreateTexture(nil, "BACKGROUND")
+    cadre:SetPoint("TOPLEFT", -1, 1)
+    cadre:SetPoint("BOTTOMRIGHT", 1, -1)
+    cadre:SetColorTexture(0.7, 0.7, 0.7, 0.9)
+    local fond = b:CreateTexture(nil, "ARTWORK")
+    fond:SetAllPoints()
+    fond:SetColorTexture(0.08, 0.08, 0.08, 1)
+    b:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+    b:GetHighlightTexture():SetVertexColor(1, 0.82, 0, 0.5)
+    b:SetScript("OnReceiveDrag", function(self) ns.Deposer(self.liste, self.pos) end)
+    b:SetScript("OnClick", function(self) ns.Deposer(self.liste, self.pos) end)
+    b:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetText("Glisser ici un sort ou une macro")
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    return b
+  end)
+  b.liste, b.pos = liste, pos
+  b:ClearAllPoints()
+  b:SetPoint("CENTER", f, "TOPLEFT", x, y)
+end
+
+-- Ce que tient le curseur, en entrée du rho : un sort (grimoire, barre) ou une macro, sauf une séquence
+-- (/castsequence : elle change de sort à chaque appui, le rho ne saurait pas lequel attendre).
+local function tenu()
   local type_, a, _, d = GetCursorInfo()
-  local id = type_ == "spell" and (d or a) or nil
+  if type_ == "spell" then return d or a end
+  if type_ ~= "macro" then return nil end
+  local nom, _, corps = GetMacroInfo(a)
+  if not nom then return nil end
+  if corps and corps:lower():find("/castsequence", 1, true) then
+    UIErrorsFrame:AddMessage("Cadence : une macro en séquence ne va pas dans le rho.", 1, 0.3, 0.3)
+    return nil
+  end
+  return "m:" .. nom
+end
+
+-- L'entrée tenue au curseur, ajoutée à la liste (à la place avant, sinon au bout).
+function ns.Deposer(liste, avant)
+  local id = tenu()
   if not id then return end
   ClearCursor()
   table.insert(liste, avant or #liste + 1, id)
@@ -281,6 +356,14 @@ function ns.Rafraichir()
     local x, y = point(a.debut, T)
     icone(d.boucle, i, x, y, a)
   end
+  -- Les encres de la boucle, en construction : entre deux sorts, à mi-chemin sur le rond.
+  if not ns.enCombat then
+    for i, a in ipairs(arcs) do
+      local suivant = i < #arcs and arcs[i + 1].debut or total
+      local x, y = point(((a.debut + suivant) / 2) % T, T)
+      encre(d.boucle, i + 1, x, y)
+    end
+  end
 
   -- Les recharges, à l'intérieur, un anneau par sort qui en a une : du lancer jusqu'à la fin de sa recharge ; rouge là
   -- où elle déborde sur le retour du sort dans le tour.
@@ -319,13 +402,19 @@ function ns.Rafraichir()
   f.jambe:SetPoint("TOP", f, "TOPLEFT", CX - R, CY)
   f.jambe:SetPoint("BOTTOM", f, "TOPLEFT", CX - R, CY - JAMBE)
   local n = #d.intro -- l'intro sous le rond, pour ne pas chevaucher la boucle
-  for i = 1, n do icone(d.intro, i, CX - R, CY - JAMBE + (i - 0.5) * (JAMBE - R - 20) / n) end
+  local h = JAMBE - R - 20
+  for i = 1, n do icone(d.intro, i, CX - R, CY - JAMBE + (i - 0.5) * h / n) end
+  -- Les encres de l'intro, en construction : sous le premier sort, entre deux, au-dessus du dernier.
+  if not ns.enCombat then
+    if n == 0 then encre(d.intro, 1, CX - R, CY - JAMBE + h / 2) end
+    for i = 1, n > 0 and n + 1 or 0 do encre(d.intro, i, CX - R, CY - JAMBE + (i - 1) * h / n) end
+  end
   f.entree:SetPoint("CENTER", f, "TOPLEFT", CX - R, CY)
 
   f.explication:SetShown(not ns.enCombat)
   f.explication:SetText(ns.Expliquer(arcs, genants))
   f.centre:SetText(total > 0 and (sec(total) .. " s") or "")
-  f.aide:SetText(total > 0 and "par tour" or "Glisse un sort\ndu grimoire ici")
+  f.aide:SetText(total > 0 and "par tour" or "Glisse un sort\nou une macro ici")
   f.aideIntro:SetShown(n == 0)
 end
 
@@ -379,7 +468,7 @@ local function ouvrir()
   f.aide:SetPoint("TOP", f.centre, "BOTTOM", 0, -2)
   f.aideIntro = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.aideIntro:SetPoint("LEFT", f, "TOPLEFT", CX - R + 10, CY - JAMBE + 10)
-  f.aideIntro:SetText("Intro : glisse un sort\nsur la jambe")
+  f.aideIntro:SetText("Intro : glisse un sort\nou une macro sur la jambe")
   f.aideIntro:SetJustifyH("LEFT")
   -- Les zones où l'on dépose : le rond (la boucle) et une bande le long de la jambe (l'intro).
   local function zone(liste, ...)
