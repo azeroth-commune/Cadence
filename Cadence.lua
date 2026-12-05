@@ -8,6 +8,7 @@ _G.Cadence = ns -- pour les tests du simulateur
 local GCD = 1.5
 local TIR = 75 -- le Tir automatique : hors recharge globale, il part tout seul à la vitesse de l'arme
 local VISEE = 0.5 -- sa visée, immobile, avant chaque tir
+local f -- la fenêtre, créée au premier /cadence
 local R, CX, CY = 90, 150, -150 -- le rond : rayon, centre (depuis le haut à gauche de la fenêtre)
 local JAMBE = 230 -- longueur de la jambe sous le centre du rond
 
@@ -108,8 +109,26 @@ local function meme(e, b)
 end
 
 -- Un sort lancé : s'il est l'attendu, on avance ; sinon, s'il est dans la boucle, on y saute ; sinon rien ne bouge.
+-- Où en est l'aiguille, en secondes du tour (nil hors de la boucle) : elle tourne avec l'horloge et s'arrête au départ
+-- prévu du sort suivant.
+function ns.TempsAiguille()
+  local a, total = ns.aiguille, f and f.total or 0
+  if not a or total <= 0 then return nil end
+  return math.min(a.t + GetTime() - a.depart, a.fin), a.t + GetTime() - a.depart >= a.fin
+end
+
 function ns.Lance(id)
   local d = db()
+  if id == TIR then
+    -- Chaque vrai tir recale les tirs à venir ; pour le debug, sa place sur le rond (là où était l'aiguille).
+    ns.dernierTir = GetTime()
+    local tn = ns.TempsAiguille()
+    if tn then
+      ns.reels = ns.reels or {}
+      table.insert(ns.reels, tn % f.total)
+      if #ns.reels > 8 then table.remove(ns.reels, 1) end
+    end
+  end
   local avant = ns.pos
   local l, i = ns.Suivant()
   for _ = 1, 5 do -- une macro sans sort (que le jeu n'annonce pas) est passée : on regarde la suivante
@@ -118,7 +137,7 @@ function ns.Lance(id)
     l, i = ns.Suivant()
   end
   if l and meme(d[l][i], id) then ns.pos = { liste = l, i = i }
-  elseif id == TIR then ns.pos = avant; return -- un tir de plus : seul celui de l'intro compte
+  elseif id == TIR then ns.pos = avant; ns.Rafraichir(); return -- un tir de plus : seul celui de l'intro compte
   else
     ns.pos = avant
     for k, v in ipairs(d.boucle) do
@@ -136,7 +155,11 @@ function ns.Lance(id)
   ns.Rafraichir()
 end
 
-function ns.Repartir() ns.pos = { liste = "intro", i = 0 }; ns.aiguille = nil; ns.Rafraichir() end
+function ns.Repartir()
+  ns.pos = { liste = "intro", i = 0 }
+  ns.aiguille, ns.dernierTir, ns.reels = nil, nil, nil
+  ns.Rafraichir()
+end
 
 local function sec(x) return (format("%.1f", x):gsub("%.", ",")) end
 
@@ -193,7 +216,7 @@ local function point(t, total, r)
   return CX + (r or R) * math.cos(a), CY + (r or R) * math.sin(a)
 end
 
-local f, pools = nil, {}
+local pools = {}
 local function pris(nom, creer)
   local p = pools[nom] or { n = 0 }
   pools[nom] = p
@@ -406,7 +429,8 @@ function ns.Rafraichir()
   local genants = {}
   local vitesse = UnitRangedDamage("player")
   if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
-  if total > 0 and vitesse and vitesse > 0 and #arcs > 0 then
+  -- En combat, après un premier vrai tir, les tirs à venir sont dessinés par l'aiguille (recalés sur le dernier tir).
+  if total > 0 and vitesse and vitesse > 0 and #arcs > 0 and not (ns.enCombat and ns.dernierTir) then
     for _, t in ipairs(ns.Tirs(d.intro, total, vitesse)) do
       local gene = false
       for _, a in ipairs(arcs) do
@@ -418,6 +442,12 @@ function ns.Rafraichir()
       local x, y = point(t % T, T, R + 18)
       point2(pris("tirs", rond), x, y, 8, r, g, b)
     end
+  end
+
+  -- Debug : les vrais tirs du combat, petits disques blancs à l'extérieur, là où était l'aiguille quand ils sont partis.
+  for _, t in ipairs(ns.reels or {}) do
+    local x, y = point(t, T, R + 30)
+    point2(pris("reels", rond), x, y, 5, 1, 1, 1)
   end
 
   -- La jambe : un trait du bas jusqu'au point d'entrée (à gauche du rond), l'intro dessus, lue de bas en haut.
@@ -464,19 +494,46 @@ local function ouvrir()
   f.bout = rond()
   f.bout:SetSize(9, 9)
   f.bout:SetColorTexture(1, 1, 1)
+  f.predits = {}
+  local function predit(i)
+    if not f.predits[i] then
+      f.predits[i] = rond()
+      f.predits[i]:SetSize(8, 8)
+      f.predits[i]:SetColorTexture(0.6, 0.85, 1)
+    end
+    return f.predits[i]
+  end
   f.toile:SetScript("OnUpdate", function()
-    local a, total = ns.aiguille, f.total or 0
-    local on = a ~= nil and total > 0
-    f.aiguille:SetShown(on)
-    f.bout:SetShown(on)
-    if not on then return end
-    local t = a.t + GetTime() - a.depart
-    local attend = t >= a.fin -- au bout de l'arc : le sort suivant est en retard, l'aiguille passe à l'orange
-    f.aiguille:SetColorTexture(1, attend and 0.55 or 1, attend and 0.1 or 1, attend and 0.9 or 0.7)
-    local x, y = point(math.min(t, a.fin) % total, total, R - 6)
-    f.aiguille:SetStartPoint("TOPLEFT", f, CX, CY)
-    f.aiguille:SetEndPoint("TOPLEFT", f, x, y)
-    f.bout:SetPoint("CENTER", f, "TOPLEFT", x, y)
+    local total = f.total or 0
+    local tn, attend = ns.TempsAiguille()
+    f.aiguille:SetShown(tn ~= nil)
+    f.bout:SetShown(tn ~= nil)
+    local n = 0
+    if tn then
+      -- au bout de l'arc : le sort suivant est en retard, l'aiguille passe à l'orange
+      f.aiguille:SetColorTexture(1, attend and 0.55 or 1, attend and 0.1 or 1, attend and 0.9 or 0.7)
+      local x, y = point(tn % total, total, R - 6)
+      f.aiguille:SetStartPoint("TOPLEFT", f, CX, CY)
+      f.aiguille:SetEndPoint("TOPLEFT", f, x, y)
+      f.bout:SetPoint("CENTER", f, "TOPLEFT", x, y)
+      -- Les tirs à venir, recalés sur le dernier vrai tir, placés devant l'aiguille selon le temps qu'il leur reste :
+      -- quand l'aiguille attend un sort, ils glissent vers elle.
+      local v, now = ns.vitesse, GetTime()
+      if ns.dernierTir and v and v > 0 then
+        local s = ns.dernierTir + v
+        while s < now do s = s + v end
+        while s - now < total and n < 6 do
+          n = n + 1
+          local px, py = point((tn + s - now) % total, total, R + 18)
+          local d = predit(n)
+          d:ClearAllPoints()
+          d:SetPoint("CENTER", f, "TOPLEFT", px, py)
+          d:Show()
+          s = s + v
+        end
+      end
+    end
+    for i = n + 1, #f.predits do f.predits[i]:Hide() end
   end)
   -- L'explication, en construction seulement : à droite de la jambe, sous le rond.
   f.explication = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

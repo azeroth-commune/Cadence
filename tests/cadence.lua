@@ -110,3 +110,17 @@ test("Tirs : sans Tir automatique dans l'intro, le premier à l'entrée ; posé 
     assertEquals(1.5, t[1]); assertEquals(4, t[2]); assertEquals(2, #t)
     assertEquals(0, (Cadence.Info(75)))
 end)
+
+test("Combat : un vrai tir recale les tirs à venir et laisse sa marque là où était l'aiguille ; Repartir efface", function()
+    CadenceDB = { intro = {}, boucle = { 3044, 1978 } }
+    if not CadenceFrame:IsShown() then SlashCmdList.CADENCE("") end
+    Cadence.Repartir()
+    Cadence.Lance(3044)
+    assertTrue(Cadence.aiguille ~= nil)
+    Cadence.Lance(75)
+    assertTrue(Cadence.dernierTir ~= nil)
+    assertEquals(1, #Cadence.reels)
+    assertEquals("boucle", Cadence.pos.liste); assertEquals(1, Cadence.pos.i) -- le tir ne bouge pas le suivi
+    Cadence.Repartir()
+    assertEquals(nil, Cadence.reels)
+end)
