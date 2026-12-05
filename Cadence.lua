@@ -151,6 +151,16 @@ local function pris(nom, creer)
   return p[p.n]
 end
 
+-- Un disque (carré blanc sous un masque rond).
+local function rond()
+  local tex = f.toile:CreateTexture(nil, "OVERLAY")
+  local m = f.toile:CreateMaskTexture()
+  m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  m:SetAllPoints(tex)
+  tex:AddMaskTexture(m)
+  return tex
+end
+
 local function point2(tex, x, y, taille, r, g, b)
   tex:SetSize(taille, taille)
   tex:ClearAllPoints()
@@ -226,11 +236,24 @@ function ns.Rafraichir()
   f.total = total
 
   local T = math.max(total, 1)
-  local pas = T / 120 -- un point tous les 3° du rond
-  local function trait(nom, t0, t1, r, rayon, taille, couleur)
-    for t = t0 + pas / 2, t1, pas do
-      local x, y = point(t % T, T, rayon)
-      point2(pris(nom, function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, taille, couleur(t))
+  local pas = T / 120 -- un segment tous les 3° du rond
+  -- Une courbe le long du rond (rayon), de t0 à t1, en petits segments jointifs ; couleur(t) → r, g, b[, a] ;
+  -- tirets = un segment sur deux (l'attente).
+  local function trait(nom, t0, t1, tirets, rayon, epaisseur, couleur)
+    local i, t = 0, t0
+    while t < t1 - 0.0001 do
+      local u = math.min(t + pas, t1)
+      i = i + 1
+      if not tirets or i % 2 == 1 then
+        local x0, y0 = point(t % T, T, rayon)
+        local x1, y1 = point(u % T, T, rayon)
+        local l = pris(nom, function() return f.toile:CreateLine(nil, "ARTWORK") end)
+        l:SetStartPoint("TOPLEFT", f, x0, y0)
+        l:SetEndPoint("TOPLEFT", f, x1, y1)
+        l:SetThickness(epaisseur)
+        l:SetColorTexture(couleur((t + u) / 2))
+      end
+      t = u
     end
   end
   local function chevauche(a1, a2, b1, b2)
@@ -240,20 +263,17 @@ function ns.Rafraichir()
   -- Le rond : chaque sort part au début de son arc (le premier pile à l'entrée, en haut de la jambe) ; l'arc est son
   -- incantation en doré vif, puis le reste de la recharge globale en doré pâle ; rouge s'il revient trop tôt.
   for _, a in ipairs(arcs) do
-    local fin = a.debut + a.duree - (#arcs > 1 and pas * 0.7 or 0) -- une petite coupure entre deux arcs
-    trait("points", a.debut, fin, 0, R, 3, function(t)
+    local fin = a.debut + a.duree - (#arcs > 1 and pas * 0.6 or 0) -- une petite coupure entre deux arcs
+    trait("points", a.debut, fin, false, R, 4, function(t)
       if a.tropTot and not ns.enCombat then return 1, 0.2, 0.2 end
       if t < a.debut + a.incant then return 1, 0.82, 0 end
       return 0.55, 0.45, 0.1
     end)
   end
-  -- L'attente (temps perdu à attendre une recharge) : des points gris clairsemés juste avant le sort attendu.
+  -- L'attente (temps perdu à attendre une recharge) : un tiret gris fin juste avant le sort attendu.
   for _, a in ipairs(arcs) do
     if a.attente > 0.05 then
-      for t = a.debut - a.attente + pas, a.debut - pas, pas * 2 do
-        local x, y = point(t % T, T)
-        point2(pris("attentes", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 2, 0.6, 0.6, 0.6)
-      end
+      trait("attentes", a.debut - a.attente + pas * 0.3, a.debut - pas * 0.3, true, R, 2, function() return 0.6, 0.6, 0.6, 0.8 end)
     end
   end
   for i, a in ipairs(arcs) do
@@ -267,7 +287,7 @@ function ns.Rafraichir()
   for _, a in ipairs(arcs) do
     if a.recharge > GCD and k < 4 and not ns.enCombat then
       k = k + 1
-      trait("recharges", a.debut, a.debut + math.min(a.recharge, 2 * T), 0, R - 18 - 7 * (k - 1), 2, function(t)
+      trait("recharges", a.debut, a.debut + math.min(a.recharge, 2 * T), false, R - 18 - 7 * (k - 1), 2, function(t)
         if t - a.debut >= a.ecart then return 1, 0.25, 0.25 end
         return 0.45, 0.7, 1
       end)
@@ -288,9 +308,9 @@ function ns.Rafraichir()
       end
       local r, g, b = 0.6, 0.85, 1
       if gene and not ns.enCombat then r, g, b = 1, 0.25, 0.25 end
-      trait("visees", t - 0.5, t, 0, R + 18, 2, function() return r, g, b end)
+      trait("visees", t - 0.5, t, false, R + 18, 3, function() return r, g, b end)
       local x, y = point(t % T, T, R + 18)
-      point2(pris("tirs", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 6, r, g, b)
+      point2(pris("tirs", rond), x, y, 8, r, g, b)
     end
   end
 
@@ -322,14 +342,14 @@ local function ouvrir()
   f.jambe = f.toile:CreateTexture(nil, "BACKGROUND")
   f.jambe:SetWidth(3)
   f.jambe:SetColorTexture(0.45, 0.45, 0.45)
-  f.entree = f.toile:CreateTexture(nil, "ARTWORK")
+  f.entree = rond()
   f.entree:SetSize(8, 8)
   f.entree:SetColorTexture(1, 1, 1)
   -- L'aiguille : un trait du centre au rond, et un point au bout ; elle tourne tant que la boucle est en cours.
   f.aiguille = f.toile:CreateLine(nil, "ARTWORK") -- sous la durée du tour
   f.aiguille:SetThickness(2)
   f.aiguille:SetColorTexture(1, 1, 1, 0.7)
-  f.bout = f.toile:CreateTexture(nil, "OVERLAY")
+  f.bout = rond()
   f.bout:SetSize(9, 9)
   f.bout:SetColorTexture(1, 1, 1)
   f.toile:SetScript("OnUpdate", function()
