@@ -222,8 +222,12 @@ function ns.Rafraichir()
 end
 
 local function ouvrir()
-  if f then f:SetShown(not f:IsShown()); ns.Rafraichir(); return end
+  if f then f:SetShown(not f:IsShown()); db().ouvert = f:IsShown(); ns.Rafraichir(); return end
   f = AzerothCommune.Fenetre("CadenceFrame", "Cadence", 300, 420, { redimensionnable = false })
+  -- Échap ne la ferme pas (elle reste ouverte en jouant) ; elle se rouvre au chargement si on l'avait laissée ouverte.
+  tDeleteItem(UISpecialFrames, "CadenceFrame")
+  db().ouvert = true
+  f.CloseButton:HookScript("OnClick", function() db().ouvert = false end)
   -- La toile, au-dessus du fond intérieur du cadre (qui cachait les traits) ; elle laisse passer la souris aux zones.
   f.toile = CreateFrame("Frame", nil, f)
   f.toile:SetAllPoints()
@@ -280,8 +284,10 @@ ns.Ouvrir = ouvrir
 local ev = CreateFrame("Frame")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("PLAYER_LOGIN")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
-  if e == "PLAYER_REGEN_ENABLED" then ns.Repartir() elseif id ~= 75 then ns.Lance(id) end
+  if e == "PLAYER_LOGIN" then if db().ouvert then ouvrir() end
+  elseif e == "PLAYER_REGEN_ENABLED" then ns.Repartir() elseif id ~= 75 then ns.Lance(id) end
 end)
 
 SLASH_CADENCE1 = "/cadence"

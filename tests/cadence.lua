@@ -48,3 +48,10 @@ test("Aiguille : calée sur le sort de la boucle lancé (fin de son incantation)
     Cadence.Repartir()
     assertEquals(nil, Cadence.aiguille)
 end)
+
+test("Échap ne ferme pas Cadence", function()
+    if CadenceFrame and CadenceFrame:IsShown() then SlashCmdList.CADENCE("") end
+    SlashCmdList.CADENCE("")
+    for _, n in ipairs(UISpecialFrames) do assertTrue(n ~= "CadenceFrame", "dans UISpecialFrames") end
+    assertTrue(CadenceDB.ouvert)
+end)
