@@ -2,14 +2,18 @@
 local function info(t) return function(id) return t[id][1], t[id][2] end end
 local SORTS = { [1] = { 1.5, 6 }, [2] = { 2.5, 0 }, [3] = { 1.5, 0 } }
 
-test("Calculer : durée du tour, début des arcs, retour d'un sort", function()
-    local arcs, total = Cadence.Calculer({ 1, 2 }, info(SORTS))
-    assertEquals(4, total)
+test("Calculer : durée du tour, attente d'une recharge comptée dans le tour, retour d'un sort", function()
+    local arcs, total = Cadence.Calculer({ 3, 2 }, info(SORTS))
+    assertEquals(4, total) -- pas de recharge : la somme
+    arcs, total = Cadence.Calculer({ 1, 2 }, info(SORTS))
+    assertEquals(6, total) -- le 1 (6 s de recharge) fixe le tour
+    assertEquals(0, arcs[1].debut)
     assertEquals(1.5, arcs[2].debut)
-    assertEquals(4, arcs[1].ecart)
-    assertTrue(arcs[1].tropTot, "recharge 6 s dans un tour de 4 s")
-    arcs = Cadence.Calculer({ 1, 2, 3, 2 }, info(SORTS))
-    assertTrue(not arcs[1].tropTot, "tour de 8 s")
+    assertEquals(2, arcs[1].attente) -- 6 - (1,5 + 2,5), attendus avant le 1
+    assertEquals(6, arcs[2].fin) -- l'aiguille attend jusque-là
+    assertTrue(not arcs[1].tropTot)
+    arcs, total = Cadence.Calculer({ 1, 2, 3, 2 }, info(SORTS))
+    assertEquals(8, total)
     assertEquals(4, arcs[2].ecart) -- le 2 revient au 4e arc
 end)
 
@@ -60,7 +64,8 @@ test("Expliquer : sort pas prêt, incantation qui retarde le Tir automatique, ou
     local info = function(id) local t = { [1] = { 1.5, 6, 0 }, [2] = { 1.7, 6, 1.7 }, [3] = { 1.5, 0, 0 } } return unpack(t[id]) end
     local arcs = Cadence.Calculer({ 1, 3, 2 }, info)
     local txt = Cadence.Expliquer(arcs, { [2] = true })
-    assertTrue(txt:find("manque 1,3 s") ~= nil, txt)
+    assertTrue(txt:find("On attend 1,3 s") ~= nil, txt)
+    assertTrue(txt:find("Temps perdu : 1,3 s") ~= nil, txt)
     assertTrue(txt:find("retarde le Tir automatique") ~= nil, txt)
     assertTrue(Cadence.Expliquer(Cadence.Calculer({ 3 }, info), {}):find("Tout est prêt") ~= nil)
 end)

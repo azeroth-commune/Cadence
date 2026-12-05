@@ -17,25 +17,44 @@ function ns.Info(id)
   return math.max(incant, GCD), (cd or 0) / 1000, incant
 end
 
--- La boucle calculée : pour chaque sort, son début, sa durée, sa recharge et l'écart jusqu'à son retour (le tour entier
--- s'il n'y est qu'une fois) ; tropTot quand il revient avant la fin de sa recharge. info(id) → durée, recharge.
+-- La boucle calculée, jouée en rond jusqu'à ce que le tour se stabilise : chaque sort part dès que le précédent a fini
+-- et que sa propre recharge est passée ; s'il n'est pas prêt, on l'attend (attente, du temps perdu, compté dans le
+-- tour). Pour chaque sort : son début (le premier à 0, à l'entrée), son attente juste avant, sa durée, sa recharge,
+-- l'écart jusqu'à son retour, et fin (là où le suivant part, attente comprise). info(id) → durée, recharge, incantation.
 function ns.Calculer(ids, info)
   info = info or ns.Info
-  local arcs, t = {}, 0
-  for i, id in ipairs(ids) do
-    local d, cd, incant = info(id)
-    arcs[i] = { id = id, debut = t, duree = d, recharge = cd, incant = incant or 0 }
-    t = t + d
+  local n = #ids
+  if n == 0 then return {}, 0 end
+  local infos = {}
+  for i, id in ipairs(ids) do infos[i] = { info(id) } end
+  local pret, t, arcs = {}, 0, nil
+  for _ = 1, 12 do -- ponytail: 12 tours suffisent à stabiliser une boucle de quelques sorts
+    arcs = {}
+    for i, id in ipairs(ids) do
+      local d, cd, incant = unpack(infos[i])
+      local part = math.max(t, pret[id] or 0)
+      arcs[i] = { id = id, attente = part - t, debut = part, duree = d, recharge = cd or 0, incant = incant or 0 }
+      t = part + d
+      pret[id] = part + (cd or 0)
+    end
   end
+  -- Le tour : du départ du premier sort au départ du premier sort du tour suivant (son attente comprise).
+  local suivantPart = math.max(t, pret[ids[1]] or 0)
+  local total = suivantPart - arcs[1].debut
+  arcs[1].attente = suivantPart - t
+  local zero = arcs[1].debut
+  for _, a in ipairs(arcs) do a.debut = a.debut - zero end
   for i, a in ipairs(arcs) do
-    a.ecart = t
-    for k = 1, #arcs - 1 do
-      local b = arcs[(i + k - 1) % #arcs + 1]
-      if b.id == a.id then a.ecart = (b.debut - a.debut) % t; break end
+    local suivant = arcs[i % n + 1]
+    a.fin = a.debut + a.duree + (suivant.attente or 0)
+    a.ecart = total
+    for k = 1, n - 1 do
+      local b = arcs[(i + k - 1) % n + 1]
+      if b.id == a.id then a.ecart = (b.debut - a.debut) % total; break end
     end
     a.tropTot = a.recharge > GCD and a.ecart < a.recharge - 0.001
   end
-  return arcs, t
+  return arcs, total
 end
 
 local function db()
@@ -79,7 +98,7 @@ function ns.Lance(id)
   if ns.pos.liste == "boucle" and ns.pos.i > 0 then
     local arcs = ns.Calculer(d.boucle)
     local a = arcs[ns.pos.i]
-    ns.aiguille = { t = a.debut + a.incant, fin = a.debut + a.duree, depart = GetTime() }
+    ns.aiguille = { t = a.debut + a.incant, fin = a.fin, depart = GetTime() }
   end
   ns.Rafraichir()
 end
@@ -104,6 +123,14 @@ function ns.Expliquer(arcs, genants)
   for id in pairs(genants) do
     l[#l + 1] = format("|cffff4040%s|r : son incantation retarde le Tir automatique.", nom(id))
   end
+  local perdu = 0
+  for _, a in ipairs(arcs) do
+    if a.attente > 0.05 then
+      perdu = perdu + a.attente
+      l[#l + 1] = format("On attend %s s avant |cffffd100%s|r (sa recharge).", sec(a.attente), nom(a.id))
+    end
+  end
+  if perdu > 0 then l[#l + 1] = format("|cffff8040Temps perdu : %s s par tour.|r", sec(perdu)) end
   if #l == 0 then return "|cff80ff80Tout est prêt à chaque tour.|r" end
   return table.concat(l, "\n")
 end
@@ -219,6 +246,15 @@ function ns.Rafraichir()
       if t < a.debut + a.incant then return 1, 0.82, 0 end
       return 0.55, 0.45, 0.1
     end)
+  end
+  -- L'attente (temps perdu à attendre une recharge) : des points gris clairsemés juste avant le sort attendu.
+  for _, a in ipairs(arcs) do
+    if a.attente > 0.05 then
+      for t = a.debut - a.attente + pas, a.debut - pas, pas * 2 do
+        local x, y = point(t % T, T)
+        point2(pris("attentes", function() return f.toile:CreateTexture(nil, "ARTWORK") end), x, y, 2, 0.6, 0.6, 0.6)
+      end
+    end
   end
   for i, a in ipairs(arcs) do
     local x, y = point(a.debut, T)
