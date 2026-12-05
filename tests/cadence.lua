@@ -21,3 +21,19 @@ test("/cadence : la fenêtre montre le rho, une icône par sort, la durée du to
     for _, c in ipairs({ CadenceFrame.toile:GetChildren() }) do if c.id and c:IsShown() then n = n + 1 end end
     assertEquals(3, n)
 end)
+
+test("Lance : l'intro puis la boucle qui tourne ; un sort de la boucle hors ordre y saute ; un autre ne bouge rien", function()
+    CadenceDB = { intro = { 1130 }, boucle = { 3044, 1978, 2643 } }
+    Cadence.Repartir()
+    Cadence.Lance(1130)
+    assertEquals("intro", Cadence.pos.liste)
+    Cadence.Lance(3044); Cadence.Lance(1978); Cadence.Lance(2643)
+    assertEquals(3, Cadence.pos.i)
+    assertEquals(1, select(2, Cadence.Suivant())) -- la boucle repart
+    Cadence.Lance(1978)
+    assertEquals(2, Cadence.pos.i) -- saut
+    Cadence.Lance(99999)
+    assertEquals(2, Cadence.pos.i)
+    Cadence.Repartir()
+    assertEquals("intro", (Cadence.Suivant()))
+end)

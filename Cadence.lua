@@ -41,8 +41,41 @@ local function db()
   CadenceDB = CadenceDB or {}
   CadenceDB.intro = CadenceDB.intro or {}
   CadenceDB.boucle = CadenceDB.boucle or {}
+  CadenceDB.intro.cle, CadenceDB.boucle.cle = "intro", "boucle"
   return CadenceDB
 end
+
+-- Où l'on en est : le dernier sort joué du rho ({ liste = "intro" | "boucle", i }), i = 0 avant le premier sort.
+ns.pos = { liste = "intro", i = 0 }
+
+-- Le sort attendu après la position : la suite de l'intro, puis la boucle, qui tourne.
+function ns.Suivant()
+  local d, p = db(), ns.pos
+  if p.liste == "intro" and p.i < #d.intro then return "intro", p.i + 1 end
+  if #d.boucle == 0 then return nil end
+  return "boucle", p.liste == "intro" and 1 or p.i % #d.boucle + 1
+end
+
+local function meme(a, b)
+  if a == b then return true end
+  local na = C_Spell.GetSpellName(a)
+  return na ~= nil and na == C_Spell.GetSpellName(b) -- un autre rang du même sort
+end
+
+-- Un sort lancé : s'il est l'attendu, on avance ; sinon, s'il est dans la boucle, on y saute ; sinon rien ne bouge.
+function ns.Lance(id)
+  local d = db()
+  local l, i = ns.Suivant()
+  if l and meme(d[l][i], id) then ns.pos = { liste = l, i = i }
+  else
+    for k, v in ipairs(d.boucle) do
+      if meme(v, id) then ns.pos = { liste = "boucle", i = k }; break end
+    end
+  end
+  ns.Rafraichir()
+end
+
+function ns.Repartir() ns.pos = { liste = "intro", i = 0 }; ns.Rafraichir() end
 
 local function sec(x) return (format("%.1f", x):gsub("%.", ",")) end
 
@@ -81,10 +114,13 @@ local function icone(liste, i, x, y, a)
     b.bord:SetPoint("BOTTOMRIGHT", 2, -2)
     b.bord:SetColorTexture(1, 0.1, 0.1, 0.9)
     b.bord:SetDrawLayer("BACKGROUND")
+    b.etat = b:CreateTexture(nil, "BACKGROUND", nil, -1) -- doré : le sort joué ; blanc : le suivant
+    b.etat:SetPoint("TOPLEFT", -5, 5)
+    b.etat:SetPoint("BOTTOMRIGHT", 5, -5)
     b.duree = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.duree:SetPoint("BOTTOM", 0, -10)
     b:RegisterForClicks("RightButtonUp")
-    b:SetScript("OnClick", function(self) table.remove(self.liste, self.i); ns.Rafraichir() end)
+    b:SetScript("OnClick", function(self) table.remove(self.liste, self.i); ns.Repartir() end)
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:SetSpellByID(self.id)
@@ -107,6 +143,11 @@ local function icone(liste, i, x, y, a)
   b.tex:SetTexture(C_Spell.GetSpellTexture(liste[i]) or 134400)
   b.duree:SetText(a and sec(a.duree) or "")
   b.bord:SetShown(a and a.tropTot or false)
+  local l, k = ns.Suivant()
+  local fait = ns.pos.liste == liste.cle and ns.pos.i == i
+  local suivant = l == liste.cle and k == i
+  b.etat:SetShown(fait or suivant)
+  if fait then b.etat:SetColorTexture(1, 0.82, 0, 1) else b.etat:SetColorTexture(1, 1, 1, 0.8) end
   b:ClearAllPoints()
   b:SetPoint("CENTER", f, "TOPLEFT", x, y)
 end
@@ -118,7 +159,7 @@ function ns.Deposer(liste, avant)
   if not id then return end
   ClearCursor()
   table.insert(liste, avant or #liste + 1, id)
-  ns.Rafraichir()
+  ns.Repartir()
 end
 
 function ns.Rafraichir()
@@ -204,6 +245,15 @@ local function ouvrir()
   f:Show()
 end
 ns.Ouvrir = ouvrir
+
+-- Les sorts joués font avancer le rho ; la sortie de combat le remet au début (Tir automatique ignoré : il n'est pas
+-- dans le rho, et un sort qui n'y est pas ne bouge rien).
+local ev = CreateFrame("Frame")
+ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:SetScript("OnEvent", function(_, e, _, _, id)
+  if e == "PLAYER_REGEN_ENABLED" then ns.Repartir() elseif id ~= 75 then ns.Lance(id) end
+end)
 
 SLASH_CADENCE1 = "/cadence"
 SlashCmdList.CADENCE = ouvrir
