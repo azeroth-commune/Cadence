@@ -109,8 +109,10 @@ test("Tirs : sans lanceur, le premier à l'entrée ; un lanceur dans l'intro ou 
     assertEquals(3, #t); assertEquals(0, t[1]); assertEquals(5, t[3])
     t = Cadence.Tirs({ 75, 5116 }, {}, 6, 2.5, info, lance) -- premier tir à 0,5 - 1,5 = -1 → 1,5 dans la boucle
     assertEquals(1.5, t[1]); assertEquals(4, t[2]); assertEquals(2, #t)
-    t = Cadence.Tirs({ 19434, 5116 }, {}, 6, 2.5, info, lance) -- annoncée à la fin de l'incantation : pareil
-    assertEquals(1.5, t[1])
+    local intro
+    t, intro = Cadence.Tirs({ 19434, 5116, 3044 }, {}, 6, 2.5, info, lance) -- Visée annoncée à 1,7 : tirs à 2,2, 4,7
+    assertEquals(1, #intro); assertTrue(math.abs(intro[1] - 2.2) < 0.001, intro[1]) -- l'intro dure 4,7 s
+    assertTrue(math.abs(t[1]) < 0.001 and math.abs(t[2] - 2.5) < 0.001, t[1]) -- le 2e tir pile à l'entrée, puis 2,5, 5
     t = Cadence.Tirs({}, { { id = 3044, debut = 0, incant = 0 }, { id = 19434, debut = 1.5, incant = 1.7 } }, 6, 2.5, info, lance)
     assertTrue(math.abs(t[1] - 1.2) < 0.001, t[1]) -- 1,5 + 1,7 + 0,5 = 3,7, moins un tir : 1,2
     assertEquals(0, (Cadence.Info(75)))

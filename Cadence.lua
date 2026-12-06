@@ -220,14 +220,17 @@ end
 -- un tour qui n'est pas un multiple de la vitesse fait glisser les tirs d'un tour à l'autre.
 function ns.Tirs(intro, arcs, total, vitesse, info, lance)
   info, lance = info or ns.Info, lance or ns.LanceTir
-  local premier
-  for j, e in ipairs(intro) do
-    if lance(e) then
-      local d, _, incant = info(e)
-      premier = VISEE - (d - (incant or 0)) -- le reste de son arc après l'annonce
-      for k = j + 1, #intro do premier = premier - info(intro[k]) end
-      break
-    end
+  -- Dans l'intro : les tirs en secondes depuis le début de l'intro (dessinés le long de la jambe), puis la boucle.
+  local premier, introTirs, debut, lanceur = nil, {}, 0, nil
+  for _, e in ipairs(intro) do
+    local d, _, incant = info(e)
+    if not lanceur and lance(e) then lanceur = debut + (incant or 0) end -- annoncé à la fin de son incantation
+    debut = debut + d
+  end
+  if lanceur then
+    local t = lanceur + VISEE
+    while t < debut - 0.001 do introTirs[#introTirs + 1] = t; t = t + vitesse end
+    premier = t - debut
   end
   if not premier then
     for _, a in ipairs(arcs) do
@@ -236,7 +239,7 @@ function ns.Tirs(intro, arcs, total, vitesse, info, lance)
   end
   local t, out = (premier or 0) % vitesse, {} -- les tirs se répètent : le premier du tour, même avant le lanceur
   while t < total - 0.001 do out[#out + 1] = t; t = t + vitesse end
-  return out
+  return out, introTirs
 end
 
 -- Le point du rond à l'instant t d'un tour de durée total : on part de la gauche et on monte (sens horaire).
@@ -459,11 +462,14 @@ function ns.Rafraichir()
   -- immobile) ; la visée en rouge si une incantation la chevauche (le tir part en retard).
   -- La vitesse de l'arme est secrète en combat : celle lue hors combat sert jusqu'à la fin du combat.
   local genants = {}
+  ns.introTirs = nil
   local vitesse = UnitRangedDamage("player")
   if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
   -- En combat, après un premier vrai tir, les tirs à venir sont dessinés par l'aiguille (recalés sur le dernier tir).
   if total > 0 and vitesse and vitesse > 0 and #arcs > 0 and not (ns.enCombat and ns.dernierTir) then
-    for _, t in ipairs(ns.Tirs(d.intro, arcs, total, vitesse)) do
+    local tirs, introTirs = ns.Tirs(d.intro, arcs, total, vitesse)
+    ns.introTirs = introTirs
+    for _, t in ipairs(tirs) do
       local gene = false
       for _, a in ipairs(arcs) do
         if a.incant > 0 and chevauche(t - VISEE, t, a.debut, a.debut + a.incant) then gene = true; genants[a.id] = true end
@@ -488,6 +494,34 @@ function ns.Rafraichir()
   local n = #d.intro -- l'intro sous le rond, pour ne pas chevaucher la boucle
   local h = JAMBE - R - 20
   for i = 1, n do icone(d.intro, i, CX - R, CY - JAMBE + (i - 0.5) * h / n) end
+  -- Les tirs de l'intro, à gauche de la jambe : chaque instant de l'intro est placé entre le sort en cours et le suivant
+  -- (le dernier mène à l'entrée du rond) ; un tir précédé de sa visée.
+  if n > 0 and ns.introTirs and #ns.introTirs > 0 then
+    local ys, debuts, durees, t0 = {}, {}, {}, 0
+    for i = 1, n do
+      ys[i] = CY - JAMBE + (i - 0.5) * h / n
+      debuts[i], durees[i] = t0, (ns.Info(d.intro[i]))
+      t0 = t0 + durees[i]
+    end
+    ys[n + 1] = CY
+    local function y(t)
+      for i = n, 1, -1 do
+        if t >= debuts[i] then
+          local u = durees[i] > 0 and math.min((t - debuts[i]) / durees[i], 1) or 1
+          return ys[i] + (ys[i + 1] - ys[i]) * u
+        end
+      end
+      return ys[1]
+    end
+    for _, t in ipairs(ns.introTirs) do
+      local l = pris("viseesIntro", function() return f.toile:CreateLine(nil, "ARTWORK") end)
+      l:SetStartPoint("TOPLEFT", f, CX - R - 18, y(math.max(t - VISEE, 0)))
+      l:SetEndPoint("TOPLEFT", f, CX - R - 18, y(t))
+      l:SetThickness(3)
+      l:SetColorTexture(0.6, 0.85, 1)
+      point2(pris("tirs", rond), CX - R - 18, y(t), 8, 0.6, 0.85, 1)
+    end
+  end
   -- Les encres de l'intro, en construction : sous le premier sort, entre deux, au-dessus du dernier.
   if not ns.enCombat then
     if n == 0 then encre(d.intro, 1, CX - R, CY - JAMBE + h / 2) end
