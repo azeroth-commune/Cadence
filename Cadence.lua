@@ -140,8 +140,11 @@ function ns.Lance(id)
   elseif id == TIR then ns.pos = avant; ns.Rafraichir(); return -- un tir de plus : seul celui de l'intro compte
   else
     ns.pos = avant
-    for k, v in ipairs(d.boucle) do
-      if meme(v, id) then ns.pos = { liste = "boucle", i = k }; break end
+    -- Un sort présent plusieurs fois : sa prochaine place dans l'ordre du tour, après la position actuelle.
+    local n, depuis = #d.boucle, avant.liste == "boucle" and avant.i or 0
+    for j = 1, n do
+      local k = (depuis + j - 1) % n + 1
+      if meme(d.boucle[k], id) then ns.pos = { liste = "boucle", i = k }; break end
     end
   end
   -- L'aiguille se cale sur le sort de la boucle qui vient de partir (à la fin de son incantation : c'est là que le jeu

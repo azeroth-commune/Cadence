@@ -124,3 +124,15 @@ test("Combat : un vrai tir recale les tirs à venir et laisse sa marque là où 
     Cadence.Repartir()
     assertEquals(nil, Cadence.reels)
 end)
+
+test("Saut : un sort présent deux fois va à sa prochaine place après la position, pas à la première", function()
+    CadenceDB = { intro = {}, boucle = { 3044, 1978, 2643, 1978, 5116 } }
+    Cadence.Repartir()
+    Cadence.Lance(3044); Cadence.Lance(1978); Cadence.Lance(2643) -- en 3
+    Cadence.Lance(5116) -- saut en 5
+    assertEquals(5, Cadence.pos.i)
+    Cadence.Lance(1978) -- la suite du tour : le 2 (après 5, on repart du début)
+    assertEquals(2, Cadence.pos.i)
+    Cadence.Lance(1978) -- attendu 2643 en 3 ; 1978 hors ordre : sa prochaine place, le 4
+    assertEquals(4, Cadence.pos.i)
+end)
