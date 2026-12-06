@@ -38,7 +38,23 @@ function ns.Info(e)
   local i = C_Spell.GetSpellInfo(id)
   local cd = GetSpellBaseCooldown and GetSpellBaseCooldown(id) or 0
   local incant = (i and i.castTime or 0) / 1000
-  return math.max(incant, GCD), (cd or 0) / 1000, incant
+  local canal = incant == 0 and ns.Canal(id) > 0 -- une canalisation (Fouet mental) : sa durée, apprise en jeu
+  if canal then incant = ns.Canal(id) end
+  return math.max(incant, GCD), (cd or 0) / 1000, incant, canal
+end
+
+-- La durée d'une canalisation, que le jeu ne donne pas avant de la lancer : notée par son nom à chaque début de
+-- canalisation (UNIT_SPELLCAST_CHANNEL_START), 0 tant qu'on ne l'a jamais lancée.
+function ns.Canal(id)
+  local nom = C_Spell.GetSpellName(id)
+  return nom and CadenceDB and CadenceDB.canal and CadenceDB.canal[nom] or 0
+end
+function ns.NoterCanal()
+  local nom, _, _, debut, fin = UnitChannelInfo("player")
+  if not nom or (issecretvalue and (issecretvalue(debut) or issecretvalue(fin))) then return end
+  local d = math.floor((fin - debut) / 100 + 0.5) / 10
+  db().canal = db().canal or {}
+  if db().canal[nom] ~= d then db().canal[nom] = d; ns.Rafraichir() end
 end
 
 -- La boucle calculée, jouée en rond jusqu'à ce que le tour se stabilise : chaque sort part dès que le précédent a fini
@@ -55,9 +71,10 @@ function ns.Calculer(ids, info)
   for _ = 1, 12 do -- ponytail: 12 tours suffisent à stabiliser une boucle de quelques sorts
     arcs = {}
     for i, id in ipairs(ids) do
-      local d, cd, incant = unpack(infos[i])
+      local d, cd, incant, canal = unpack(infos[i])
       local part = math.max(t, pret[id] or 0)
-      arcs[i] = { id = id, attente = part - t, debut = part, duree = d, recharge = cd or 0, incant = incant or 0 }
+      arcs[i] = { id = id, attente = part - t, debut = part, duree = d, recharge = cd or 0, incant = incant or 0,
+        canal = canal }
       t = part + d
       pret[id] = part + (cd or 0)
     end
@@ -153,7 +170,8 @@ function ns.Lance(id)
   if ns.pos.liste == "boucle" and ns.pos.i > 0 then
     local arcs = ns.Calculer(d.boucle)
     local a = arcs[ns.pos.i]
-    ns.aiguille = { t = a.debut + a.incant, fin = a.fin, depart = GetTime() }
+    -- une canalisation est annoncée à son début
+    ns.aiguille = { t = a.debut + (a.canal and 0 or a.incant), fin = a.fin, depart = GetTime() }
   end
   ns.Rafraichir()
 end
@@ -464,6 +482,8 @@ function ns.Rafraichir()
   local genants = {}
   ns.introTirs = nil
   local vitesse = UnitRangedDamage("player")
+  -- ponytail: tirs automatiques du chasseur seulement ; la baguette (prêtre, mage, démoniste) s'arrête à chaque sort.
+  if select(2, UnitClass("player")) ~= "HUNTER" then vitesse = 0 end
   if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
   -- En combat, après un premier vrai tir, les tirs à venir sont dessinés par l'aiguille (recalés sur le dernier tir).
   if total > 0 and vitesse and vitesse > 0 and #arcs > 0 and not (ns.enCombat and ns.dernierTir) then
@@ -649,6 +669,7 @@ ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("START_AUTOREPEAT_SPELL")
+ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then if db().ouvert then ouvrir() end
   elseif e == "START_AUTOREPEAT_SPELL" then
@@ -658,6 +679,7 @@ ev:SetScript("OnEvent", function(_, e, _, _, id)
       if nom then db().lanceTir = db().lanceTir or {}; db().lanceTir[nom] = true end
     end
     ns.DebutTir()
+  elseif e == "UNIT_SPELLCAST_CHANNEL_START" then ns.NoterCanal()
   elseif e == "PLAYER_REGEN_DISABLED" then ns.enCombat = true; ns.Rafraichir() -- la vue de combat, épurée
   elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir()
   else ns.dernierSort = { id = id, t = GetTime() }; ns.Lance(id) end

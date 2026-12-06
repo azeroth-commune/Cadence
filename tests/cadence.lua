@@ -162,3 +162,19 @@ test("DebutTir : le départ du Tir automatique joue celui de l'intro et prévoit
     assertEquals(2, Cadence.pos.i)
     assertTrue(math.abs(Cadence.dernierTir + (Cadence.vitesse or 0) - (GetTime() + 0.5)) < 0.01) -- vitesse relue par le rendu
 end)
+
+test("Canalisation : sa durée, apprise par son nom, fait son arc ; l'aiguille part à son début", function()
+    local id, vrai = 1978, C_Spell.GetSpellName -- instantané dans le simulateur, traité ici comme une canalisation
+    C_Spell.GetSpellName = function(s) return s == id and "Fouet mental" or vrai(s) end
+    CadenceDB = { intro = {}, boucle = { 3044, id }, canal = { ["Fouet mental"] = 3 } }
+    local d, _, incant, canal = Cadence.Info(id)
+    assertEquals(3, d); assertEquals(3, incant); assertTrue(canal)
+    local _, total = Cadence.Calculer(CadenceDB.boucle)
+    assertEquals(4.5, total)
+    Cadence.Repartir()
+    Cadence.Lance(id)
+    local t = Cadence.aiguille.t
+    Cadence.Repartir()
+    C_Spell.GetSpellName = vrai
+    assertEquals(1.5, t) -- son début, pas sa fin
+end)
