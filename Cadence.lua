@@ -614,7 +614,7 @@ local function ouvrir()
   end)
   -- L'explication, en construction seulement : à droite de la jambe, sous le rond.
   f.explication = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.explication:SetPoint("TOPLEFT", f, "TOPLEFT", CX - R + 30, CY - R - 34)
+  f.explication:SetPoint("TOPLEFT", f, "TOPLEFT", CX - R + 40, CY - R - 34)
   f.explication:SetWidth(2 * R + 10)
   f.explication:SetJustifyH("LEFT")
   f.explication:SetSpacing(2)
