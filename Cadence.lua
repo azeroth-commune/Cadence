@@ -423,7 +423,7 @@ function ns.Rafraichir()
     trait("points", a.debut, fin, false, R, 4, function(t)
       if a.tropTot and not ns.enCombat then return 1, 0.2, 0.2 end
       if t < a.debut + a.incant then return 1, 0.82, 0 end
-      return 0.55, 0.45, 0.1
+      return 0.75, 0.62, 0.2
     end)
   end
   -- L'attente (temps perdu à attendre une recharge) : un tiret gris fin juste avant le sort attendu.
@@ -453,7 +453,7 @@ function ns.Rafraichir()
       k = k + 1
       trait("recharges", a.debut, a.debut + math.min(a.recharge, 2 * T), false, R - 18 - 7 * (k - 1), 2, function(t)
         if t - a.debut >= a.ecart then return 1, 0.25, 0.25 end
-        return 0.45, 0.7, 1
+        return 0.65, 0.55, 0.95, 0.8 -- violet : le bleu est aux tirs automatiques
       end)
     end
   end
@@ -474,11 +474,11 @@ function ns.Rafraichir()
       for _, a in ipairs(arcs) do
         if a.incant > 0 and chevauche(t - VISEE, t, a.debut, a.debut + a.incant) then gene = true; genants[a.id] = true end
       end
-      local r, g, b = 0.6, 0.85, 1
+      local r, g, b = 0.3, 0.8, 1
       if gene and not ns.enCombat then r, g, b = 1, 0.25, 0.25 end
-      trait("visees", t - VISEE, t, false, R + 18, 3, function() return r, g, b end)
+      trait("visees", t - VISEE, t, false, R + 18, 6, function() return r, g, b, 0.4 end) -- la visée : une zone pâle
       local x, y = point(t % T, T, R + 18)
-      point2(pris("tirs", rond), x, y, 8, r, g, b)
+      point2(pris("tirs", rond), x, y, 10, r, g, b)
     end
   end
 
@@ -488,44 +488,55 @@ function ns.Rafraichir()
     point2(pris("reels", rond), x, y, 5, 1, 1, 1)
   end
 
-  -- La jambe : un trait du bas jusqu'au point d'entrée (à gauche du rond), l'intro dessus, lue de bas en haut.
-  f.jambe:SetPoint("TOP", f, "TOPLEFT", CX - R, CY)
-  f.jambe:SetPoint("BOTTOM", f, "TOPLEFT", CX - R, CY - JAMBE)
-  local n = #d.intro -- l'intro sous le rond, pour ne pas chevaucher la boucle
-  local h = JAMBE - R - 20
-  for i = 1, n do icone(d.intro, i, CX - R, CY - JAMBE + (i - 0.5) * h / n) end
-  -- Les tirs de l'intro, à gauche de la jambe : chaque instant de l'intro est placé entre le sort en cours et le suivant
-  -- (le dernier mène à l'entrée du rond) ; un tir précédé de sa visée.
-  if n > 0 and ns.introTirs and #ns.introTirs > 0 then
-    local ys, debuts, durees, t0 = {}, {}, {}, 0
-    for i = 1, n do
-      ys[i] = CY - JAMBE + (i - 0.5) * h / n
-      debuts[i], durees[i] = t0, (ns.Info(d.intro[i]))
-      t0 = t0 + durees[i]
-    end
-    ys[n + 1] = CY
-    local function y(t)
-      for i = n, 1, -1 do
-        if t >= debuts[i] then
-          local u = durees[i] > 0 and math.min((t - debuts[i]) / durees[i], 1) or 1
-          return ys[i] + (ys[i + 1] - ys[i]) * u
-        end
-      end
-      return ys[1]
-    end
-    for _, t in ipairs(ns.introTirs) do
-      local l = pris("viseesIntro", function() return f.toile:CreateLine(nil, "ARTWORK") end)
-      l:SetStartPoint("TOPLEFT", f, CX - R - 18, y(math.max(t - VISEE, 0)))
-      l:SetEndPoint("TOPLEFT", f, CX - R - 18, y(t))
-      l:SetThickness(3)
-      l:SetColorTexture(0.6, 0.85, 1)
-      point2(pris("tirs", rond), CX - R - 18, y(t), 8, 0.6, 0.85, 1)
-    end
+  -- La jambe : l'intro, lue de bas en haut, à l'échelle du temps comme le rond (la même, sauf si elle ne tient pas : on la
+  -- resserre). Chaque sort part au bas de son segment ; le segment est son incantation en doré vif, puis le reste de la
+  -- recharge globale en doré pâle ; le dernier mène à l'entrée du rond.
+  local n = #d.intro
+  local debuts, durees, incants, Ti = {}, {}, {}, 0
+  for i, e in ipairs(d.intro) do
+    local du, _, inc = ns.Info(e)
+    debuts[i], durees[i], incants[i] = Ti, du, inc or 0
+    Ti = Ti + du
   end
-  -- Les encres de l'intro, en construction : sous le premier sort, entre deux, au-dessus du dernier.
+  local echelle = math.min(2 * math.pi * R / T, Ti > 0 and JAMBE / Ti or math.huge)
+  local bas = n > 0 and CY - Ti * echelle or CY - 60
+  local function y(t) return bas + t * echelle end
+  f.jambe:SetPoint("TOP", f, "TOPLEFT", CX - R, CY)
+  f.jambe:SetPoint("BOTTOM", f, "TOPLEFT", CX - R, bas)
+  local empiles, dernierY = 0, nil
+  for i = 1, n do
+    if durees[i] > 0 then
+      local function seg(t0, t1, r, g, b)
+        if t1 - t0 < 0.01 then return end
+        local l = pris("segments", function() return f.toile:CreateLine(nil, "ARTWORK") end)
+        l:SetStartPoint("TOPLEFT", f, CX - R, y(t0) + 1)
+        l:SetEndPoint("TOPLEFT", f, CX - R, y(t1) - 1)
+        l:SetThickness(4)
+        l:SetColorTexture(r, g, b)
+      end
+      seg(debuts[i], debuts[i] + incants[i], 1, 0.82, 0)
+      seg(debuts[i] + incants[i], debuts[i] + durees[i], 0.75, 0.62, 0.2)
+    end
+    -- deux sorts au même instant (une macro sans temps) : côte à côte, vers la gauche
+    local yi = y(debuts[i])
+    empiles = (dernierY and math.abs(yi - dernierY) < 1) and empiles + 1 or 0
+    dernierY = yi
+    icone(d.intro, i, CX - R - 30 * empiles, yi)
+  end
+  -- Les tirs de l'intro, à gauche de la jambe, à leur instant ; chacun précédé de sa visée (immobile).
+  for _, t in ipairs(ns.introTirs or {}) do
+    local l = pris("viseesIntro", function() return f.toile:CreateLine(nil, "ARTWORK") end)
+    l:SetStartPoint("TOPLEFT", f, CX - R - 20, y(math.max(t - VISEE, 0)))
+    l:SetEndPoint("TOPLEFT", f, CX - R - 20, y(t))
+    l:SetThickness(6)
+    l:SetColorTexture(0.3, 0.8, 1, 0.4)
+    point2(pris("tirs", rond), CX - R - 20, y(t), 10, 0.3, 0.8, 1)
+  end
+  -- Les encres de l'intro, en construction, à droite de la jambe : sous chaque sort, et en haut (après le dernier).
   if not ns.enCombat then
-    if n == 0 then encre(d.intro, 1, CX - R, CY - JAMBE + h / 2) end
-    for i = 1, n > 0 and n + 1 or 0 do encre(d.intro, i, CX - R, CY - JAMBE + (i - 1) * h / n) end
+    if n == 0 then encre(d.intro, 1, CX - R + 26, CY - 30) end
+    for i = 1, n do encre(d.intro, i, CX - R + 26, y(debuts[i])) end
+    if n > 0 then encre(d.intro, n + 1, CX - R + 26, CY - 16) end
   end
   f.entree:SetPoint("CENTER", f, "TOPLEFT", CX - R, CY)
 
@@ -564,8 +575,8 @@ local function ouvrir()
   local function predit(i)
     if not f.predits[i] then
       f.predits[i] = rond()
-      f.predits[i]:SetSize(8, 8)
-      f.predits[i]:SetColorTexture(0.6, 0.85, 1)
+      f.predits[i]:SetSize(10, 10)
+      f.predits[i]:SetColorTexture(0.3, 0.8, 1)
     end
     return f.predits[i]
   end
@@ -603,7 +614,7 @@ local function ouvrir()
   end)
   -- L'explication, en construction seulement : à droite de la jambe, sous le rond.
   f.explication = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.explication:SetPoint("TOPLEFT", f, "TOPLEFT", CX - R + 22, CY - R - 34)
+  f.explication:SetPoint("TOPLEFT", f, "TOPLEFT", CX - R + 30, CY - R - 34)
   f.explication:SetWidth(2 * R + 10)
   f.explication:SetJustifyH("LEFT")
   f.explication:SetSpacing(2)
