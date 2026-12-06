@@ -8,6 +8,8 @@ _G.Cadence = ns -- pour les tests du simulateur
 local GCD = 1.5
 local TIR = 75 -- le Tir automatique : hors recharge globale, il part tout seul à la vitesse de l'arme
 local VISEE = 0.5 -- sa visée, immobile, avant chaque tir (0,52 s mesurés en jeu le 06/12)
+local BAGUETTE = 5019 -- Tir (baguette) : se répète seul à la vitesse de l'arme
+local db -- définie plus bas
 local f -- la fenêtre, créée au premier /cadence
 local R, CX, CY = 90, 150, -150 -- le rond : rayon, centre (depuis le haut à gauche de la fenêtre)
 local JAMBE = 230 -- longueur de la jambe sous le centre du rond
@@ -30,11 +32,23 @@ function ns.Icone(e)
   return C_Spell.GetSpellTexture(e) or 134400
 end
 
+-- La vitesse de l'arme à distance (0 sans arme). Secrète en combat : la dernière lue hors combat sert.
+function ns.Arme()
+  local v = UnitRangedDamage("player")
+  if not (issecretvalue and issecretvalue(v)) then ns.arme = v or 0 end
+  return ns.arme or 0
+end
+local function chasseur() return select(2, UnitClass("player")) == "HUNTER" end
+local TIREURS = { HUNTER = true, PRIEST = true, MAGE = true, WARLOCK = true }
+-- Sans sort dans la boucle, le rond est le tir qui se répète (arc ou baguette) : un tour = un tir.
+function ns.TourTir() return TIREURS[select(2, UnitClass("player"))] and ns.Arme() or 0 end
+
 -- Durée d'une entrée dans le tour (son incantation, au moins la recharge globale ; 0 pour une macro sans sort) et sa
 -- recharge propre, en secondes.
 function ns.Info(e)
   local id = ns.Sort(e)
   if not id or id == TIR then return 0, 0, 0 end
+  if id == BAGUETTE then return math.max(ns.Arme(), GCD), 0, 0 end
   local i = C_Spell.GetSpellInfo(id)
   local cd = GetSpellBaseCooldown and GetSpellBaseCooldown(id) or 0
   local incant = (i and i.castTime or 0) / 1000
@@ -98,7 +112,7 @@ function ns.Calculer(ids, info)
   return arcs, total
 end
 
-local function db()
+function db()
   CadenceDB = CadenceDB or {}
   CadenceDB.intro = CadenceDB.intro or {}
   CadenceDB.boucle = CadenceDB.boucle or {}
@@ -134,6 +148,15 @@ function ns.TempsAiguille()
   return math.min(a.t + GetTime() - a.depart, a.fin), a.t + GetTime() - a.depart >= a.fin
 end
 
+-- Un tir quand le rond est celui du tir : l'aiguille repart de l'entrée. Le Tir automatique attend la fin de l'intro ;
+-- la baguette non (elle s'arrête à chaque sort : tirer, c'est en être là).
+local function calerTir(id)
+  if not (f and f.auto) then return end
+  if id == BAGUETTE or (id == TIR and (ns.pos.liste == "boucle" or ns.pos.i >= #db().intro)) then
+    ns.aiguille = { t = 0, fin = f.total, depart = GetTime() }
+  end
+end
+
 function ns.Lance(id)
   local d = db()
   if id == TIR then
@@ -154,7 +177,7 @@ function ns.Lance(id)
     l, i = ns.Suivant()
   end
   if l and meme(d[l][i], id) then ns.pos = { liste = l, i = i }
-  elseif id == TIR then ns.pos = avant; ns.Rafraichir(); return -- un tir de plus : seul celui de l'intro compte
+  elseif id == TIR then ns.pos = avant; calerTir(id); ns.Rafraichir(); return -- un tir de plus : seul celui de l'intro compte
   else
     ns.pos = avant
     -- Un sort présent plusieurs fois : sa prochaine place dans l'ordre du tour, après la position actuelle.
@@ -173,6 +196,7 @@ function ns.Lance(id)
     -- une canalisation est annoncée à son début
     ns.aiguille = { t = a.debut + (a.canal and 0 or a.incant), fin = a.fin, depart = GetTime() }
   end
+  calerTir(id)
   ns.Rafraichir()
 end
 
@@ -406,6 +430,8 @@ function ns.Rafraichir()
   for _, p in pairs(pools) do for i = 1, #p do p[i]:Hide() end p.n = 0 end
   local d = db()
   local arcs, total = ns.Calculer(d.boucle)
+  f.auto = total == 0 and ns.TourTir() > 0
+  if f.auto then total = ns.TourTir() end
   f.total = total
 
   local T = math.max(total, 1)
@@ -421,7 +447,7 @@ function ns.Rafraichir()
       if not tirets or math.floor(i / 4) % 2 == 0 then -- tirets de 4°
         local x0, y0 = point(t % T, T, rayon)
         local x1, y1 = point(plein(t, u, t1) % T, T, rayon)
-        local l = pris(nom, function() return f.toile:CreateLine(nil, "ARTWORK") end)
+        local l = pris(nom, function() return f.toile:CreateLine(nil, nom == "fond" and "BACKGROUND" or "ARTWORK") end)
         l:SetStartPoint("TOPLEFT", f, x0, y0)
         l:SetEndPoint("TOPLEFT", f, x1, y1)
         l:SetThickness(epaisseur)
@@ -433,6 +459,9 @@ function ns.Rafraichir()
   local function chevauche(a1, a2, b1, b2)
     for _, k in ipairs({ -T, 0, T }) do if a1 < b2 + k and b1 + k < a2 then return true end end
   end
+
+  -- Le rond de base, gris comme la jambe, toujours là, même vide.
+  trait("fond", 0, T, false, R, 3, function() return 0.45, 0.45, 0.45 end)
 
   -- Le rond : chaque sort part au début de son arc (le premier pile à l'entrée, en haut de la jambe) ; l'arc est son
   -- incantation en doré vif, puis le reste de la recharge globale en doré pâle ; rouge s'il revient trop tôt.
@@ -478,17 +507,20 @@ function ns.Rafraichir()
 
   -- Le Tir automatique, à l'extérieur : un point par tir (la vitesse de l'arme à distance), précédé de sa visée (0,5 s
   -- immobile) ; la visée en rouge si une incantation la chevauche (le tir part en retard).
-  -- La vitesse de l'arme est secrète en combat : celle lue hors combat sert jusqu'à la fin du combat.
   local genants = {}
   ns.introTirs = nil
-  local vitesse = UnitRangedDamage("player")
   -- ponytail: tirs automatiques du chasseur seulement ; la baguette (prêtre, mage, démoniste) s'arrête à chaque sort.
-  if select(2, UnitClass("player")) ~= "HUNTER" then vitesse = 0 end
-  if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
+  local vitesse = chasseur() and ns.Arme() or 0
+  ns.vitesse = vitesse
+  if f.auto and vitesse == 0 then -- la baguette : un tir par tour, à l'entrée
+    local x, y = point(0, T, R + 18)
+    point2(pris("tirs", rond), x, y, 10, 0.3, 0.8, 1)
+  end
   -- En combat, après un premier vrai tir, les tirs à venir sont dessinés par l'aiguille (recalés sur le dernier tir).
-  if total > 0 and vitesse and vitesse > 0 and #arcs > 0 and not (ns.enCombat and ns.dernierTir) then
+  if total > 0 and vitesse > 0 and not (ns.enCombat and ns.dernierTir) then
     local tirs, introTirs = ns.Tirs(d.intro, arcs, total, vitesse)
     ns.introTirs = introTirs
+    if f.auto then tirs = { 0 } end -- le tour est le tir : il part à l'entrée
     for _, t in ipairs(tirs) do
       local gene = false
       for _, a in ipairs(arcs) do
@@ -563,7 +595,8 @@ function ns.Rafraichir()
   f.explication:SetShown(not ns.enCombat)
   f.explication:SetText(ns.Expliquer(arcs, genants))
   f.centre:SetText(total > 0 and (sec(total) .. " s") or "")
-  f.aide:SetText(total > 0 and "par tour" or "Glisse un sort\nou une macro ici")
+  f.aide:SetText(#arcs > 0 and not f.auto and "par tour"
+    or (f.auto and "par tir\n" or "") .. "Glisse un sort\nou une macro ici")
   f.aideIntro:SetShown(n == 0)
 end
 
@@ -668,13 +701,18 @@ ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("START_AUTOREPEAT_SPELL")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
-  if e == "PLAYER_LOGIN" then if db().ouvert then ouvrir() end
+  if e == "PLAYER_LOGIN" then
+    if not chasseur() then db().lanceTir = nil end -- appris à tort avec la baguette
+    if db().ouvert then ouvrir() end
+  elseif e == "PLAYER_EQUIPMENT_CHANGED" or e == "PLAYER_ENTERING_WORLD" then ns.Rafraichir() -- la vitesse de l'arme
   elseif e == "START_AUTOREPEAT_SPELL" then
     local s = ns.dernierSort
-    if s and GetTime() - s.t < 0.1 and s.id ~= TIR then
+    if chasseur() and s and GetTime() - s.t < 0.1 and s.id ~= TIR then
       local nom = C_Spell.GetSpellName(s.id)
       if nom then db().lanceTir = db().lanceTir or {}; db().lanceTir[nom] = true end
     end

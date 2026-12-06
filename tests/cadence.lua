@@ -178,3 +178,41 @@ test("Canalisation : sa durée, apprise par son nom, fait son arc ; l'aiguille p
     C_Spell.GetSpellName = vrai
     assertEquals(1.5, t) -- son début, pas sa fin
 end)
+
+test("Boucle vide : le rond de base est là ; avec une baguette il dure un tir, et chaque tir relance l'aiguille", function()
+    local classe, degats = UnitClass, UnitRangedDamage
+    UnitClass = function() return "Prêtre", "PRIEST", 5 end
+    UnitRangedDamage = function() return 1.8 end
+    local ok, err = pcall(function()
+        CadenceDB = { intro = { 589, 591 }, boucle = {} }
+        if not CadenceFrame:IsShown() then SlashCmdList.CADENCE("") end
+        Cadence.Repartir()
+        assertEquals(1.8, CadenceFrame.total)
+        assertEquals(1.8, (Cadence.Info(5019)))
+        Cadence.Lance(589)
+        assertEquals(nil, Cadence.aiguille)
+        Cadence.Lance(5019)
+        assertEquals(0, Cadence.aiguille.t); assertEquals(1.8, Cadence.aiguille.fin)
+        UnitRangedDamage = function() return 0 end -- sans baguette : le rond gris seul
+        Cadence.Repartir()
+        assertEquals(0, CadenceFrame.total)
+        local traits = 0
+        for _, r in ipairs({ CadenceFrame.toile:GetRegions() }) do
+            if r:IsShown() and r:GetObjectType() == "Line" then traits = traits + 1 end
+        end
+        assertTrue(traits >= 360, traits)
+    end)
+    UnitClass, UnitRangedDamage = classe, degats
+    Cadence.Repartir()
+    assert(ok, err)
+end)
+
+test("NoterCanal : note la durée sans erreur", function()
+    local vrai = UnitChannelInfo
+    UnitChannelInfo = function() return "Fouet mental", nil, nil, 1000, 4000 end
+    CadenceDB = { intro = {}, boucle = {} }
+    local ok, err = pcall(Cadence.NoterCanal)
+    UnitChannelInfo = vrai
+    assert(ok, err)
+    assertEquals(3, CadenceDB.canal["Fouet mental"])
+end)
