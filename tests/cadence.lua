@@ -216,3 +216,17 @@ test("NoterCanal : note la durée sans erreur", function()
     assert(ok, err)
     assertEquals(3, CadenceDB.canal["Fouet mental"])
 end)
+
+test("Baguette dans l'intro : son tir sur la jambe, et autour d'une boucle plus courte que sa vitesse", function()
+    local classe, degats = UnitClass, UnitRangedDamage
+    UnitClass = function() return "Prêtre", "PRIEST", 5 end
+    UnitRangedDamage = function() return 1.8 end
+    CadenceDB = { intro = { 589, 5019, 8092 }, boucle = { 591 } }
+    Cadence.Repartir()
+    local v, n = Cadence.vitesse, #(Cadence.introTirs or {})
+    UnitClass, UnitRangedDamage = classe, degats
+    Cadence.Repartir()
+    assertEquals(1.8, v); assertTrue(n >= 1, n)
+    local t = Cadence.Tirs({}, { { id = 5019, debut = 0, incant = 1.2 } }, 1.5, 1.8, nil, function() return true end)
+    assertEquals(1, #t) -- 1,7 tombe après le tour de 1,5 s : ramené dans le tour
+end)

@@ -43,6 +43,15 @@ local TIREURS = { HUNTER = true, PRIEST = true, MAGE = true, WARLOCK = true }
 -- Sans sort dans la boucle, le rond est le tir qui se répète (arc ou baguette) : un tour = un tir.
 function ns.TourTir() return TIREURS[select(2, UnitClass("player"))] and ns.Arme() or 0 end
 
+-- La baguette est-elle dans le rho (elle-même ou par une macro) ?
+local function estBaguette(e) return ns.Sort(e) == BAGUETTE end
+local function aBaguette(d)
+  for _, l in ipairs({ d.intro, d.boucle }) do
+    for _, e in ipairs(l) do if estBaguette(e) then return true end end
+  end
+  return false
+end
+
 -- Durée d'une entrée dans le tour (son incantation, au moins la recharge globale ; 0 pour une macro sans sort) et sa
 -- recharge propre, en secondes.
 function ns.Info(e)
@@ -159,7 +168,8 @@ end
 
 function ns.Lance(id)
   local d = db()
-  if id == TIR then
+  if id == TIR or id == BAGUETTE then
+    ns.tirArrete = false
     -- Chaque vrai tir recale les tirs à venir ; pour le debug, sa place sur le rond (là où était l'aiguille).
     ns.dernierTir = GetTime()
     local tn = ns.TempsAiguille()
@@ -203,6 +213,7 @@ end
 -- Le Tir automatique démarre (lancé par un tir, la Visée par exemple, ou par sa touche) : son premier tir part après
 -- la visée (0,52 s mesurés le 06/12) ; le Tir automatique de l'intro, s'il est attendu, est joué.
 function ns.DebutTir()
+  ns.tirArrete = false
   ns.dernierTir = GetTime() + VISEE - (ns.vitesse or 0) -- le prochain tir prévu : maintenant + la visée
   local l, i = ns.Suivant()
   if l and ns.Sort(db()[l][i]) == TIR then ns.pos = { liste = l, i = i } end
@@ -211,7 +222,7 @@ end
 
 function ns.Repartir()
   ns.pos = { liste = "intro", i = 0 }
-  ns.aiguille, ns.dernierTir, ns.reels = nil, nil, nil
+  ns.aiguille, ns.dernierTir, ns.reels, ns.tirArrete = nil, nil, nil, false
   ns.Rafraichir()
 end
 
@@ -281,6 +292,7 @@ function ns.Tirs(intro, arcs, total, vitesse, info, lance)
   end
   local t, out = (premier or 0) % vitesse, {} -- les tirs se répètent : le premier du tour, même avant le lanceur
   while t < total - 0.001 do out[#out + 1] = t; t = t + vitesse end
+  if #out == 0 and total > 0 then out[1] = t % total end -- un tour plus court que la vitesse : un tir quand même
   return out, introTirs
 end
 
@@ -518,16 +530,14 @@ function ns.Rafraichir()
   -- immobile) ; la visée en rouge si une incantation la chevauche (le tir part en retard).
   local genants = {}
   ns.introTirs = nil
-  -- ponytail: tirs automatiques du chasseur seulement ; la baguette (prêtre, mage, démoniste) s'arrête à chaque sort.
-  local vitesse = chasseur() and ns.Arme() or 0
+  -- La baguette se dessine comme l'arc (0,5 s immobile avant chaque tir), si elle est dans le rho.
+  local baguette = aBaguette(d)
+  local vitesse = (chasseur() or f.auto or baguette) and ns.Arme() or 0
+  if baguette and vitesse == 0 then vitesse = GCD end -- ponytail: vitesse inconnue, 1,5 s
   ns.vitesse = vitesse
-  if f.auto and vitesse == 0 then -- la baguette : un tir par tour, à l'entrée
-    local x, y = point(0, T, R + 18)
-    point2(pris("tirs", rond), x, y, 10, 0.3, 0.8, 1)
-  end
   -- En combat, après un premier vrai tir, les tirs à venir sont dessinés par l'aiguille (recalés sur le dernier tir).
-  if total > 0 and vitesse > 0 and not (ns.enCombat and ns.dernierTir) then
-    local tirs, introTirs = ns.Tirs(d.intro, arcs, total, vitesse)
+  if total > 0 and vitesse > 0 and not (ns.enCombat and (ns.dernierTir or ns.tirArrete)) then
+    local tirs, introTirs = ns.Tirs(d.intro, arcs, total, vitesse, nil, baguette and estBaguette or nil)
     ns.introTirs = introTirs
     if f.auto then tirs = { 0 } end -- le tour est le tir : il part à l'entrée
     for _, t in ipairs(tirs) do
@@ -663,7 +673,7 @@ local function ouvrir()
       -- Les tirs à venir, recalés sur le dernier vrai tir, placés devant l'aiguille selon le temps qu'il leur reste :
       -- quand l'aiguille attend un sort, ils glissent vers elle.
       local v, now = ns.vitesse, GetTime()
-      if ns.dernierTir and v and v > 0 then
+      if ns.dernierTir and not ns.tirArrete and v and v > 0 then
         local s = ns.dernierTir + v
         while s < now do s = s + v end
         while s - now < total and n < 6 do
@@ -717,6 +727,7 @@ ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:RegisterEvent("STOP_AUTOREPEAT_SPELL")
 ev:RegisterEvent("START_AUTOREPEAT_SPELL")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
@@ -731,6 +742,7 @@ ev:SetScript("OnEvent", function(_, e, _, _, id)
       if nom then db().lanceTir = db().lanceTir or {}; db().lanceTir[nom] = true end
     end
     ns.DebutTir()
+  elseif e == "STOP_AUTOREPEAT_SPELL" then ns.tirArrete = true; ns.Rafraichir() -- plus de tir à venir
   elseif e == "UNIT_SPELLCAST_CHANNEL_START" then ns.NoterCanal()
   elseif e == "PLAYER_REGEN_DISABLED" then ns.enCombat = true; ns.Rafraichir() -- la vue de combat, épurée
   elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir()
