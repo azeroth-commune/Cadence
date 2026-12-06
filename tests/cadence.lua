@@ -230,3 +230,13 @@ test("Baguette dans l'intro : son tir sur la jambe, et autour d'une boucle plus 
     local t = Cadence.Tirs({}, { { id = 5019, debut = 0, incant = 1.2 } }, 1.5, 1.8, nil, function() return true end)
     assertEquals(1, #t) -- 1,7 tombe après le tour de 1,5 s : ramené dans le tour
 end)
+
+test("Instants : le premier sort de l'intro à 0, puis les durées cumulées, jusqu'à l'entrée dans la boucle", function()
+    CadenceDB = { intro = { 3044, 1978 }, boucle = { 5116 } }
+    Cadence.Repartir()
+    local vus = {}
+    for _, r in ipairs({ CadenceFrame.toile:GetRegions() }) do
+        if r:IsShown() and r:GetObjectType() == "FontString" then vus[r:GetText() or ""] = true end
+    end
+    assertTrue(vus["0,0 s"] and vus["1,5 s"] and vus["3,0 s"])
+end)

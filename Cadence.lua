@@ -329,6 +329,17 @@ local function point2(tex, x, y, taille, r, g, b)
   tex:SetColorTexture(r, g, b)
 end
 
+-- Un instant écrit, en secondes depuis le début de l'intro : à droite du point (les sorts) ou à gauche, en bleu (les tirs).
+local function instant(t, x, y, gauche)
+  local fs = pris(gauche and "instantsTirs" or "instants", function()
+    return f.toile:CreateFontString(nil, "OVERLAY", gauche and "NumberFontNormalSmall" or "GameFontHighlightSmall")
+  end)
+  fs:ClearAllPoints()
+  fs:SetPoint(gauche and "RIGHT" or "LEFT", f, "TOPLEFT", x, y)
+  fs:SetText(gauche and sec(t) or (sec(t) .. " s"))
+  if gauche then fs:SetTextColor(0.3, 0.8, 1) end
+end
+
 -- Un sort posé : son icône, sa durée dessous, la vraie bulle du sort, clic droit pour le retirer.
 local function icone(liste, i, x, y, a)
   local b = pris("icones", function()
@@ -483,6 +494,17 @@ function ns.Rafraichir()
   -- Le rond de base, gris comme la jambe, toujours là, même vide.
   trait("fond", 0, T, false, R, 3, function() return 0.45, 0.45, 0.45 end)
 
+  -- Une graduation par seconde du tour, à l'intérieur du rond.
+  for t = 1, math.ceil(total) - 1 do
+    local x0, y0 = point(t, T, R - 3)
+    local x1, y1 = point(t, T, R - 10)
+    local l = pris("secondes", function() return f.toile:CreateLine(nil, "BACKGROUND") end)
+    l:SetStartPoint("TOPLEFT", f, x0, y0)
+    l:SetEndPoint("TOPLEFT", f, x1, y1)
+    l:SetThickness(2)
+    l:SetColorTexture(0.8, 0.8, 0.8)
+  end
+
   -- Le rond : chaque sort part au début de son arc (le premier pile à l'entrée, en haut de la jambe) ; l'arc est son
   -- incantation en doré vif, puis le reste de la recharge globale en doré pâle ; rouge s'il revient trop tôt.
   for _, a in ipairs(arcs) do
@@ -594,7 +616,9 @@ function ns.Rafraichir()
     dernierY = yi
     xs[i] = CX - R - 30 * empiles
     icone(d.intro, i, xs[i], yi)
+    if empiles == 0 then instant(debuts[i], CX - R + 22, yi) end
   end
+  if Ti > 0 then instant(Ti, CX - R + 22, CY) end -- l'entrée dans la boucle
   -- Les tirs de l'intro, à gauche de la jambe, à leur instant ; chacun précédé de sa visée (immobile).
   for _, t in ipairs(ns.introTirs or {}) do
     local l = pris("viseesIntro", function() return f.toile:CreateLine(nil, "ARTWORK") end)
@@ -603,6 +627,7 @@ function ns.Rafraichir()
     l:SetThickness(6)
     l:SetColorTexture(0.3, 0.8, 1, 0.4)
     point2(pris("tirs", rond), CX - R - 20, y(t), 10, 0.3, 0.8, 1)
+    instant(t, CX - R - 27, y(t), true)
   end
   -- Les encres de l'intro, en construction, sur la jambe : sous le premier sort, entre deux sorts, et avant l'entrée.
   if not ns.enCombat then
@@ -691,8 +716,8 @@ local function ouvrir()
   end)
   -- L'explication, en construction seulement : à droite de la jambe, sous le rond.
   f.explication = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.explication:SetPoint("TOPLEFT", f, "TOPLEFT", CX - R + 40, CY - R - 34)
-  f.explication:SetWidth(2 * R + 10)
+  f.explication:SetPoint("TOPLEFT", f, "TOPLEFT", CX - R + 62, CY - R - 34)
+  f.explication:SetWidth(2 * R - 12)
   f.explication:SetJustifyH("LEFT")
   f.explication:SetSpacing(2)
   f.centre = f.toile:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
