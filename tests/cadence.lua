@@ -136,3 +136,13 @@ test("Saut : un sort présent deux fois va à sa prochaine place après la posit
     Cadence.Lance(1978) -- attendu 2643 en 3 ; 1978 hors ordre : sa prochaine place, le 4
     assertEquals(4, Cadence.pos.i)
 end)
+
+test("DebutTir : le départ du Tir automatique joue celui de l'intro et prévoit le premier tir après la visée", function()
+    CadenceDB = { intro = { 19434, 75 }, boucle = { 3044 } }
+    Cadence.Repartir()
+    Cadence.vitesse = 2.5
+    Cadence.Lance(19434)
+    Cadence.DebutTir()
+    assertEquals(2, Cadence.pos.i)
+    assertTrue(math.abs(Cadence.dernierTir + 2.5 - (GetTime() + 0.5)) < 0.01)
+end)

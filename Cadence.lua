@@ -7,7 +7,7 @@ _G.Cadence = ns -- pour les tests du simulateur
 
 local GCD = 1.5
 local TIR = 75 -- le Tir automatique : hors recharge globale, il part tout seul à la vitesse de l'arme
-local VISEE = 0.5 -- sa visée, immobile, avant chaque tir
+local VISEE = 0.5 -- sa visée, immobile, avant chaque tir (0,52 s mesurés en jeu le 06/12)
 local f -- la fenêtre, créée au premier /cadence
 local R, CX, CY = 90, 150, -150 -- le rond : rayon, centre (depuis le haut à gauche de la fenêtre)
 local JAMBE = 230 -- longueur de la jambe sous le centre du rond
@@ -155,6 +155,15 @@ function ns.Lance(id)
     local a = arcs[ns.pos.i]
     ns.aiguille = { t = a.debut + a.incant, fin = a.fin, depart = GetTime() }
   end
+  ns.Rafraichir()
+end
+
+-- Le Tir automatique démarre (lancé par un tir, la Visée par exemple, ou par sa touche) : son premier tir part après
+-- la visée (0,52 s mesurés le 06/12) ; le Tir automatique de l'intro, s'il est attendu, est joué.
+function ns.DebutTir()
+  ns.dernierTir = GetTime() + VISEE - (ns.vitesse or 0) -- le prochain tir prévu : maintenant + la visée
+  local l, i = ns.Suivant()
+  if l and ns.Sort(db()[l][i]) == TIR then ns.pos = { liste = l, i = i } end
   ns.Rafraichir()
 end
 
@@ -574,8 +583,10 @@ ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+ev:RegisterEvent("START_AUTOREPEAT_SPELL")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then if db().ouvert then ouvrir() end
+  elseif e == "START_AUTOREPEAT_SPELL" then ns.DebutTir()
   elseif e == "PLAYER_REGEN_DISABLED" then ns.enCombat = true; ns.Rafraichir() -- la vue de combat, épurée
   elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir() else ns.Lance(id) end
 end)
