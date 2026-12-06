@@ -372,11 +372,12 @@ local function icone(liste, i, x, y, a)
   b:SetPoint("CENTER", f, "TOPLEFT", x, y)
 end
 
--- Une encre : un petit carré où glisser un sort ou une macro, inséré à la place pos de la liste (en construction).
+-- Une encre : un petit carré « + », entre deux sorts, où glisser un sort ou une macro, inséré à la place pos de la liste (en construction).
 local function encre(liste, pos, x, y)
   local b = pris("encres", function()
     local b = CreateFrame("Button", nil, f.toile)
-    b:SetSize(12, 12)
+    b:SetSize(14, 14)
+    b:SetFrameLevel(f.toile:GetFrameLevel() + 5) -- au-dessus des icônes serrées
     local cadre = b:CreateTexture(nil, "BACKGROUND")
     cadre:SetPoint("TOPLEFT", -1, 1)
     cadre:SetPoint("BOTTOMRIGHT", 1, -1)
@@ -384,6 +385,13 @@ local function encre(liste, pos, x, y)
     local fond = b:CreateTexture(nil, "ARTWORK")
     fond:SetAllPoints()
     fond:SetColorTexture(0.08, 0.08, 0.08, 1)
+    -- le + : deux traits
+    for _, t in ipairs({ { 8, 2 }, { 2, 8 } }) do
+      local l = b:CreateTexture(nil, "OVERLAY")
+      l:SetSize(t[1], t[2])
+      l:SetPoint("CENTER")
+      l:SetColorTexture(1, 0.82, 0)
+    end
     b:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     b:GetHighlightTexture():SetVertexColor(1, 0.82, 0, 0.5)
     b:SetScript("OnReceiveDrag", function(self) ns.Deposer(self.liste, self.pos) end)
@@ -485,6 +493,7 @@ function ns.Rafraichir()
   end
   -- Les encres de la boucle, en construction : entre deux sorts, à mi-chemin sur le rond.
   if not ns.enCombat then
+    if #arcs == 0 then encre(d.boucle, 1, CX, CY + R) end
     for i, a in ipairs(arcs) do
       local suivant = i < #arcs and arcs[i + 1].debut or total
       local x, y = point(((a.debut + suivant) / 2) % T, T)
@@ -555,7 +564,7 @@ function ns.Rafraichir()
   local function y(t) return bas + t * echelle end
   f.jambe:SetPoint("TOP", f, "TOPLEFT", CX - R, CY)
   f.jambe:SetPoint("BOTTOM", f, "TOPLEFT", CX - R, bas)
-  local empiles, dernierY = 0, nil
+  local empiles, dernierY, xs = 0, nil, {}
   for i = 1, n do
     if durees[i] > 0 then
       local function seg(t0, t1, r, g, b)
@@ -573,7 +582,8 @@ function ns.Rafraichir()
     local yi = y(debuts[i])
     empiles = (dernierY and math.abs(yi - dernierY) < 1) and empiles + 1 or 0
     dernierY = yi
-    icone(d.intro, i, CX - R - 30 * empiles, yi)
+    xs[i] = CX - R - 30 * empiles
+    icone(d.intro, i, xs[i], yi)
   end
   -- Les tirs de l'intro, à gauche de la jambe, à leur instant ; chacun précédé de sa visée (immobile).
   for _, t in ipairs(ns.introTirs or {}) do
@@ -584,11 +594,15 @@ function ns.Rafraichir()
     l:SetColorTexture(0.3, 0.8, 1, 0.4)
     point2(pris("tirs", rond), CX - R - 20, y(t), 10, 0.3, 0.8, 1)
   end
-  -- Les encres de l'intro, en construction, à droite de la jambe : sous chaque sort, et en haut (après le dernier).
+  -- Les encres de l'intro, en construction, sur la jambe : sous le premier sort, entre deux sorts, et avant l'entrée.
   if not ns.enCombat then
-    if n == 0 then encre(d.intro, 1, CX - R + 26, CY - 30) end
-    for i = 1, n do encre(d.intro, i, CX - R + 26, y(debuts[i])) end
-    if n > 0 then encre(d.intro, n + 1, CX - R + 26, CY - 16) end
+    if n == 0 then encre(d.intro, 1, CX - R, CY - 30) else encre(d.intro, 1, CX - R, bas - 26) end
+    for i = 1, n do
+      local y0, y1 = y(debuts[i]), i < n and y(debuts[i + 1]) or CY
+      if y1 - y0 > 1 then encre(d.intro, i + 1, CX - R, (y0 + y1) / 2)
+      elseif i < n then encre(d.intro, i + 1, xs[i + 1] + 15, y0 + 22) -- deux sorts côte à côte (macro sans temps)
+      else encre(d.intro, i + 1, CX - R + 26, CY - 16) end
+    end
   end
   f.entree:SetPoint("CENTER", f, "TOPLEFT", CX - R, CY)
 
