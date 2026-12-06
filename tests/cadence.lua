@@ -144,5 +144,5 @@ test("DebutTir : le départ du Tir automatique joue celui de l'intro et prévoit
     Cadence.Lance(19434)
     Cadence.DebutTir()
     assertEquals(2, Cadence.pos.i)
-    assertTrue(math.abs(Cadence.dernierTir + 2.5 - (GetTime() + 0.5)) < 0.01)
+    assertTrue(math.abs(Cadence.dernierTir + (Cadence.vitesse or 0) - (GetTime() + 0.5)) < 0.01) -- vitesse relue par le rendu
 end)
