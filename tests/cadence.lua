@@ -102,13 +102,27 @@ test("Macros : sans sort, pas de temps et passée par le suivi ; avec sort, elle
     end)
 end)
 
-test("Tirs : sans Tir automatique dans l'intro, le premier à l'entrée ; posé dans l'intro, décalé par les sorts qui le suivent", function()
-    local info = function(e) if e == 75 then return 0, 0, 0 end return 1.5, 0, 0 end
-    local t = Cadence.Tirs({}, 6, 2.5, info)
+test("Tirs : sans lanceur, le premier à l'entrée ; un lanceur dans l'intro ou la boucle cale les tirs", function()
+    local info = function(e) if e == 75 then return 0, 0, 0 end if e == 19434 then return 1.7, 6, 1.7 end return 1.5, 0, 0 end
+    local lance = function(e) return e == 75 or e == 19434 end
+    local t = Cadence.Tirs({}, {}, 6, 2.5, info, lance)
     assertEquals(3, #t); assertEquals(0, t[1]); assertEquals(5, t[3])
-    t = Cadence.Tirs({ 75, 5116 }, 6, 2.5, info) -- premier tir à 0,5 - 1,5 = -1 → 1,5 dans la boucle
+    t = Cadence.Tirs({ 75, 5116 }, {}, 6, 2.5, info, lance) -- premier tir à 0,5 - 1,5 = -1 → 1,5 dans la boucle
     assertEquals(1.5, t[1]); assertEquals(4, t[2]); assertEquals(2, #t)
+    t = Cadence.Tirs({ 19434, 5116 }, {}, 6, 2.5, info, lance) -- annoncée à la fin de l'incantation : pareil
+    assertEquals(1.5, t[1])
+    t = Cadence.Tirs({}, { { id = 3044, debut = 0, incant = 0 }, { id = 19434, debut = 1.5, incant = 1.7 } }, 6, 2.5, info, lance)
+    assertTrue(math.abs(t[1] - 1.2) < 0.001, t[1]) -- 1,5 + 1,7 + 0,5 = 3,7, moins un tir : 1,2
     assertEquals(0, (Cadence.Info(75)))
+end)
+
+test("LanceTir : appris par le départ du Tir automatique au même instant qu'un sort", function()
+    CadenceDB = { intro = {}, boucle = {} }
+    local nom = C_Spell.GetSpellName(19434)
+    if not nom then return end -- le simulateur ne connaît pas le sort
+    assertTrue(not Cadence.LanceTir(19434))
+    CadenceDB.lanceTir = { [nom] = true }
+    assertTrue(Cadence.LanceTir(19434))
 end)
 
 test("Combat : un vrai tir recale les tirs à venir et laisse sa marque là où était l'aiguille ; Repartir efface", function()

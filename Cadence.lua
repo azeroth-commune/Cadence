@@ -203,21 +203,38 @@ function ns.Expliquer(arcs, genants)
   return table.concat(l, "\n")
 end
 
--- Les tirs automatiques du premier tour de la boucle, en secondes depuis l'entrée. Le Tir automatique posé dans l'intro
--- donne leur cadence : son premier tir part après la visée, et les sorts de l'intro qui le suivent décalent d'autant
--- l'entrée dans la boucle. Sans lui, le premier tir tombe à l'entrée. ponytail: le premier tour seulement ; un tour qui
--- n'est pas un multiple de la vitesse fait glisser les tirs d'un tour à l'autre.
-function ns.Tirs(intro, total, vitesse, info)
-  info = info or ns.Info
-  local premier = 0
+-- Les sorts qui lancent le Tir automatique, appris en jeu : un sort annoncé au même instant que le départ du Tir
+-- automatique (START_AUTOREPEAT_SPELL) est noté, par son nom (tous ses rangs). La Visée, vue le 06/12.
+function ns.LanceTir(e)
+  local id = ns.Sort(e)
+  if not id then return false end
+  if id == TIR then return true end
+  local nom = C_Spell.GetSpellName(id)
+  return nom ~= nil and CadenceDB ~= nil and CadenceDB.lanceTir ~= nil and CadenceDB.lanceTir[nom] == true
+end
+
+-- Les tirs automatiques du premier tour de la boucle, en secondes depuis l'entrée. Le premier sort du rho qui lance le
+-- Tir automatique (ou le Tir automatique lui-même) donne leur cadence : le Tir automatique part quand le jeu annonce ce
+-- sort (à la fin de son incantation), son premier tir après la visée. Dans l'intro, les sorts qui le suivent décalent
+-- d'autant l'entrée dans la boucle. Sans lanceur, le premier tir tombe à l'entrée. ponytail: le premier tour seulement ;
+-- un tour qui n'est pas un multiple de la vitesse fait glisser les tirs d'un tour à l'autre.
+function ns.Tirs(intro, arcs, total, vitesse, info, lance)
+  info, lance = info or ns.Info, lance or ns.LanceTir
+  local premier
   for j, e in ipairs(intro) do
-    if ns.Sort(e) == TIR then
-      premier = VISEE
+    if lance(e) then
+      local d, _, incant = info(e)
+      premier = VISEE - (d - (incant or 0)) -- le reste de son arc après l'annonce
       for k = j + 1, #intro do premier = premier - info(intro[k]) end
+      break
     end
   end
-  local t, out = premier, {}
-  while t < 0 do t = t + vitesse end
+  if not premier then
+    for _, a in ipairs(arcs) do
+      if lance(a.id) then premier = a.debut + a.incant + VISEE; break end
+    end
+  end
+  local t, out = (premier or 0) % vitesse, {} -- les tirs se répètent : le premier du tour, même avant le lanceur
   while t < total - 0.001 do out[#out + 1] = t; t = t + vitesse end
   return out
 end
@@ -286,6 +303,9 @@ local function icone(liste, i, x, y, a)
           GameTooltip:AddLine(format("Recharge %s s, revient après %s s", sec(a.recharge), sec(a.ecart)),
             a.tropTot and 1 or 0.6, a.tropTot and 0.2 or 1, a.tropTot and 0.2 or 0.6)
         end
+      end
+      if ns.LanceTir(self.id) and ns.Sort(self.id) ~= TIR then
+        GameTooltip:AddLine("Lance le Tir automatique", 0.6, 0.85, 1)
       end
       GameTooltip:AddLine("Clic droit : retirer", 0.6, 0.6, 0.6)
       GameTooltip:Show()
@@ -443,7 +463,7 @@ function ns.Rafraichir()
   if issecretvalue and issecretvalue(vitesse) then vitesse = ns.vitesse else ns.vitesse = vitesse end
   -- En combat, après un premier vrai tir, les tirs à venir sont dessinés par l'aiguille (recalés sur le dernier tir).
   if total > 0 and vitesse and vitesse > 0 and #arcs > 0 and not (ns.enCombat and ns.dernierTir) then
-    for _, t in ipairs(ns.Tirs(d.intro, total, vitesse)) do
+    for _, t in ipairs(ns.Tirs(d.intro, arcs, total, vitesse)) do
       local gene = false
       for _, a in ipairs(arcs) do
         if a.incant > 0 and chevauche(t - VISEE, t, a.debut, a.debut + a.incant) then gene = true; genants[a.id] = true end
@@ -586,9 +606,16 @@ ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("START_AUTOREPEAT_SPELL")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then if db().ouvert then ouvrir() end
-  elseif e == "START_AUTOREPEAT_SPELL" then ns.DebutTir()
+  elseif e == "START_AUTOREPEAT_SPELL" then
+    local s = ns.dernierSort
+    if s and GetTime() - s.t < 0.1 and s.id ~= TIR then
+      local nom = C_Spell.GetSpellName(s.id)
+      if nom then db().lanceTir = db().lanceTir or {}; db().lanceTir[nom] = true end
+    end
+    ns.DebutTir()
   elseif e == "PLAYER_REGEN_DISABLED" then ns.enCombat = true; ns.Rafraichir() -- la vue de combat, épurée
-  elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir() else ns.Lance(id) end
+  elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir()
+  else ns.dernierSort = { id = id, t = GetTime() }; ns.Lance(id) end
 end)
 
 SLASH_CADENCE1 = "/cadence"
