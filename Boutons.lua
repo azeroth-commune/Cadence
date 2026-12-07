@@ -87,6 +87,11 @@ function ns.EcrireBoutons()
   end
 end
 
+function ns.MontrerRecharge(cd, id)
+  local d = id and C_Spell.GetSpellCooldownDuration and C_Spell.GetSpellCooldownDuration(id)
+  if d then cd:SetCooldownFromDurationObject(d, true) else cd:Clear() end -- une durée secrète va telle quelle
+end
+
 -- Le prochain sort de la suite, demandé au jeu : c'est ce que l'appui lancera.
 function ns.MontrerSort(b)
   local s = b.suite
@@ -97,8 +102,7 @@ function ns.MontrerSort(b)
   b.sort = id
   local e = id or b.premier
   b.tex:SetTexture(e and ns.Icone(e) or 134400)
-  local d = id and C_Spell.GetSpellCooldownDuration and C_Spell.GetSpellCooldownDuration(id)
-  if d then b.cd:SetCooldownFromDurationObject(d, true) else b.cd:Clear() end -- une durée secrète va telle quelle
+  ns.MontrerRecharge(b.cd, id)
 end
 
 -- La touche d'un bouton (nil : aucune). Une touche ne sert qu'à un bouton.

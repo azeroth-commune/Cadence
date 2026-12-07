@@ -341,25 +341,27 @@ local function instant(t, x, y, gauche)
   if gauche then fs:SetTextColor(0.3, 0.8, 1) end
 end
 
--- Un sort posé : son icône, sa durée dessous, la vraie bulle du sort, clic droit pour le retirer.
-local function icone(liste, i, x, y, a)
-  local b = pris("icones", function()
-    local b = CreateFrame("Button", nil, f.toile)
+-- Le bouton d'un sort posé, invisible sur son icône : clic = le lancer, clic droit = le retirer (hors combat), et la vraie
+-- bulle du sort. Le jeu fige ces boutons en combat : enfants de f et ancrés à f, jamais à la toile, qui se redessine, et
+-- rangés hors des pools ; posés hors combat seulement.
+local clics = { n = 0 }
+local function clic(liste, i, x, y, a)
+  if InCombatLockdown() then return end
+  clics.n = clics.n + 1
+  local b = clics[clics.n]
+  if not b then
+    b = CreateFrame("Button", nil, f, "SecureActionButtonTemplate")
+    clics[clics.n] = b
     b:SetSize(28, 28)
-    b.tex = b:CreateTexture(nil, "ARTWORK")
-    b.tex:SetAllPoints()
-    b.bord = b:CreateTexture(nil, "OVERLAY")
-    b.bord:SetPoint("TOPLEFT", -2, 2)
-    b.bord:SetPoint("BOTTOMRIGHT", 2, -2)
-    b.bord:SetColorTexture(1, 0.1, 0.1, 0.9)
-    b.bord:SetDrawLayer("BACKGROUND")
-    b.etat = b:CreateTexture(nil, "BACKGROUND", nil, -1) -- doré : le sort joué ; blanc : le suivant
-    b.etat:SetPoint("TOPLEFT", -5, 5)
-    b.etat:SetPoint("BOTTOMRIGHT", 5, -5)
-    b.duree = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    b.duree:SetPoint("BOTTOM", 0, -10)
-    b:RegisterForClicks("RightButtonUp")
-    b:SetScript("OnClick", function(self) table.remove(self.liste, self.i); ns.Repartir() end)
+    b:SetFrameLevel(f.toile:GetFrameLevel() + 3) -- au-dessus des icônes, sous les encres
+    b:RegisterForClicks("AnyDown", "AnyUp")
+    b:SetAttribute("useOnKeyDown", GetCVarBool("ActionButtonUseKeyDown"))
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("PostClick", function(self, bouton, bas)
+      if bouton ~= "RightButton" or bas or InCombatLockdown() then return end
+      table.remove(self.liste, self.i)
+      ns.Repartir()
+    end)
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       local sort = ns.Sort(self.id)
@@ -376,14 +378,49 @@ local function icone(liste, i, x, y, a)
       if ns.LanceTir(self.id) and ns.Sort(self.id) ~= TIR then
         GameTooltip:AddLine("Lance le Tir automatique", 0.6, 0.85, 1)
       end
-      GameTooltip:AddLine("Clic droit : retirer", 0.6, 0.6, 0.6)
+      GameTooltip:AddLine(InCombatLockdown() and "Clic : lancer" or "Clic : lancer. Clic droit : retirer", 0.6, 0.6, 0.6)
       GameTooltip:Show()
     end)
     b:SetScript("OnLeave", GameTooltip_Hide)
     b:SetScript("OnReceiveDrag", function(self) ns.Deposer(self.liste, self.i) end)
+  end
+  b.liste, b.i, b.id, b.arc = liste, i, liste[i], a
+  local m = macro(b.id)
+  local tir = b.id == TIR or b.id == BAGUETTE -- « ! » : un second clic ne l'arrête pas
+  b:SetAttribute("type1", (m or tir) and "macro" or "spell")
+  b:SetAttribute("macro1", m)
+  b:SetAttribute("macrotext1", tir and "/cast !" .. ns.Nom(b.id) or nil)
+  b:SetAttribute("spell1", not m and not tir and b.id or nil)
+  b:ClearAllPoints()
+  b:SetPoint("CENTER", f, "TOPLEFT", x, y)
+  b:Show()
+end
+
+-- Un sort posé : son icône, sa recharge, sa durée dessous, et son bouton.
+local function icone(liste, i, x, y, a)
+  local b = pris("icones", function()
+    local b = CreateFrame("Button", nil, f.toile)
+    b:SetSize(28, 28)
+    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex:SetAllPoints()
+    b.bord = b:CreateTexture(nil, "OVERLAY")
+    b.bord:SetPoint("TOPLEFT", -2, 2)
+    b.bord:SetPoint("BOTTOMRIGHT", 2, -2)
+    b.bord:SetColorTexture(1, 0.1, 0.1, 0.9)
+    b.bord:SetDrawLayer("BACKGROUND")
+    b.etat = b:CreateTexture(nil, "BACKGROUND", nil, -1) -- doré : le sort joué ; blanc : le suivant
+    b.etat:SetPoint("TOPLEFT", -5, 5)
+    b.etat:SetPoint("BOTTOMRIGHT", 5, -5)
+    b.duree = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.duree:SetPoint("BOTTOM", 0, -10)
+    b:EnableMouse(false) -- un dessin : la souris est à son bouton (clic)
+    b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+    b.cd:SetAllPoints()
     return b
   end)
-  b.liste, b.i, b.id, b.arc = liste, i, liste[i], a
+  b.id = liste[i]
+  ns.MontrerRecharge(b.cd, ns.Sort(b.id))
+  clic(liste, i, x, y, a)
   b.tex:SetTexture(ns.Icone(liste[i]))
   b.duree:SetText(a and sec(a.duree) or "")
   b.bord:SetShown(a and a.tropTot and not ns.enCombat or false)
@@ -450,6 +487,7 @@ end
 
 -- L'entrée tenue au curseur, ajoutée à la liste (à la place avant, sinon au bout).
 function ns.Deposer(liste, avant)
+  if InCombatLockdown() then return end -- les boutons sont figés : le dessin ne les suivrait plus
   local id = tenu()
   if not id then return end
   ClearCursor()
@@ -457,9 +495,22 @@ function ns.Deposer(liste, avant)
   ns.Repartir()
 end
 
+-- Les recharges en cours, sur les icônes.
+function ns.Recharges()
+  if not f or not f:IsShown() then return end
+  for i = 1, pools.icones and pools.icones.n or 0 do
+    local b = pools.icones[i]
+    ns.MontrerRecharge(b.cd, ns.Sort(b.id))
+  end
+end
+
 function ns.Rafraichir()
   if not f or not f:IsShown() then return end
   for _, p in pairs(pools) do for i = 1, #p do p[i]:Hide() end p.n = 0 end
+  if not InCombatLockdown() then
+    for i = 1, #clics do clics[i]:Hide() end
+    clics.n = 0
+  end
   local d = db()
   local arcs, total = ns.Calculer(d.boucle)
   f.auto = total == 0 and ns.TourTir() > 0
@@ -771,6 +822,7 @@ ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("STOP_AUTOREPEAT_SPELL")
+ev:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 ev:RegisterEvent("START_AUTOREPEAT_SPELL")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
@@ -790,6 +842,7 @@ ev:SetScript("OnEvent", function(_, e, _, _, id)
     end
     ns.DebutTir()
   elseif e == "STOP_AUTOREPEAT_SPELL" then ns.tirArrete = true; ns.Rafraichir() -- plus de tir à venir
+  elseif e == "SPELL_UPDATE_COOLDOWN" then ns.Recharges()
   elseif e == "UNIT_SPELLCAST_CHANNEL_START" then ns.NoterCanal()
   elseif e == "PLAYER_REGEN_DISABLED" then ns.enCombat = true; ns.Rafraichir() -- la vue de combat, épurée
   elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir()

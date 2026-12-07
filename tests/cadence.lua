@@ -286,3 +286,38 @@ test("Boutons : macro réécrite quand le rho change, touche donnée puis enlev�
     assertEquals(nil, CadenceDB.touches.intro)
     GetBindingAction = vrai
 end)
+
+test("Sorts cliquables : un clic lance le sort, la macro ou le tir ; clic droit retire ; rien n'y touche en combat", function()
+    CadenceDB = { intro = { "m:Marque" }, boucle = { 3044, 75 } }
+    if not (CadenceFrame and CadenceFrame:IsShown()) then SlashCmdList.CADENCE("") end
+    Cadence.Repartir()
+    local function boutons()
+        local t = {}
+        for _, c in ipairs({ CadenceFrame:GetChildren() }) do if c.liste and c:IsShown() then t[c.id] = c end end
+        return t
+    end
+    local t = boutons()
+    assertEquals("spell", t[3044]:GetAttribute("type1"))
+    assertEquals(3044, t[3044]:GetAttribute("spell1"))
+    assertEquals("Marque", t["m:Marque"]:GetAttribute("macro1"))
+    assertEquals("/cast !" .. Cadence.Nom(75), t[75]:GetAttribute("macrotext1"))
+    assertEquals(nil, t[3044]:GetAttribute("type2"))
+    local vrai, post = InCombatLockdown, t[3044]:GetScript("PostClick")
+    InCombatLockdown = function() return true end
+    local ok, err = pcall(function()
+        post(t[3044], "RightButton", false)
+        Cadence.Rafraichir()
+        assertEquals(2, #CadenceDB.boucle)
+        assertTrue(t[3044]:IsShown())
+    end)
+    InCombatLockdown = vrai
+    assert(ok, err)
+    post(t[3044], "LeftButton", false)
+    post(t[3044], "RightButton", true)
+    assertEquals(2, #CadenceDB.boucle)
+    post(t[3044], "RightButton", false)
+    assertEquals(1, #CadenceDB.boucle)
+    assertEquals(nil, boutons()[3044])
+    assertEquals("macro", boutons()[75]:GetAttribute("type1")) -- le bouton resservi change d'action
+    assertEquals(nil, boutons()[75]:GetAttribute("spell1"))
+end)
