@@ -240,3 +240,13 @@ test("Instants : le premier sort de l'intro à 0, puis les durées cumulées, ju
     end
     assertTrue(vus["0,0 s"] and vus["1,5 s"] and vus["3,0 s"])
 end)
+
+test("Info : une incantation négative rendue par le jeu vaut un sort instantané", function()
+    local g = C_Spell.GetSpellInfo
+    C_Spell.GetSpellInfo = function() return { castTime = -1000000 } end
+    local ok, duree, _, incant = pcall(Cadence.Info, 13550)
+    C_Spell.GetSpellInfo = g
+    assertTrue(ok)
+    assertEquals(1.5, duree)
+    assertEquals(0, incant)
+end)

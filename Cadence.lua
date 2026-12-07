@@ -60,7 +60,7 @@ function ns.Info(e)
   if id == BAGUETTE then return math.max(ns.Arme(), GCD), 0, 0 end
   local i = C_Spell.GetSpellInfo(id)
   local cd = GetSpellBaseCooldown and GetSpellBaseCooldown(id) or 0
-  local incant = (i and i.castTime or 0) / 1000
+  local incant = math.max(i and i.castTime or 0, 0) / 1000 -- le jeu rend -1000000 pour certains sorts (vu le 07/12)
   local canal = incant == 0 and ns.Canal(id) > 0 -- une canalisation (Fouet mental) : sa durée, apprise en jeu
   if canal then incant = ns.Canal(id) end
   return math.max(incant, GCD), (cd or 0) / 1000, incant, canal
