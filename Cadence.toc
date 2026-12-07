@@ -5,3 +5,4 @@
 ## Dependencies: AzerothCommune
 ## SavedVariablesPerCharacter: CadenceDB
 Cadence.lua
+Boutons.lua

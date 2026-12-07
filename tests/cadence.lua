@@ -250,3 +250,39 @@ test("Info : une incantation négative rendue par le jeu vaut un sort instantan�
     assertEquals(1.5, duree)
     assertEquals(0, incant)
 end)
+
+test("Suite : les sorts en séquence, /petattack devant, le Tir automatique derrière, une macro à condition refusée", function()
+    local vrai = GetMacroInfo
+    local corps = { ["Attaque !"] = "#showtooltip Marque\n/petattack\n/cast Marque du chasseur", Soin = "/cast [@pet] Guérison" }
+    GetMacroInfo = function(n) return n, 1, corps[n] end
+    local s = Cadence.Suite({ "m:Attaque !", 3044, 75, "m:Soin" })
+    GetMacroInfo = vrai
+    local l = { strsplit("\n", s.texte) }
+    assertEquals("/petattack", l[1])
+    assertEquals("/castsequence reset=combat/target Marque du chasseur, " .. Cadence.Nom(3044), l[2])
+    assertEquals("/cast !" .. Cadence.Nom(75), l[3])
+    assertEquals(3, #l)
+    assertEquals("Soin", s.refus[1])
+    assertEquals("", Cadence.Suite({}).texte)
+end)
+
+test("Boutons : macro réécrite quand le rho change, touche donnée puis enlevée, pas de touche de déplacement", function()
+    CadenceDB = { intro = { 1130 }, boucle = { 3044, 1978 } }
+    if not (CadenceFrame and CadenceFrame:IsShown()) then SlashCmdList.CADENCE("") end
+    Cadence.Repartir()
+    assertTrue(CadenceBoucle:GetAttribute("macrotext1"):find(Cadence.Nom(1978), 1, true) ~= nil)
+    assertTrue(CadenceIntro:IsShown())
+    table.remove(CadenceDB.boucle, 2)
+    Cadence.Repartir()
+    assertTrue(CadenceBoucle:GetAttribute("macrotext1"):find(Cadence.Nom(1978), 1, true) == nil)
+    local vrai = GetBindingAction
+    GetBindingAction = function(k) return k == "Z" and "MOVEFORWARD" or "" end
+    assertTrue(Cadence.ToucheAppuyee("boucle", "F"))
+    assertEquals("F", CadenceDB.touches.boucle)
+    assertTrue(not Cadence.ToucheAppuyee("boucle", "Z"))
+    assertTrue(Cadence.ToucheAppuyee("intro", "F")) -- une touche, un bouton
+    assertEquals(nil, CadenceDB.touches.boucle)
+    assertTrue(Cadence.ToucheAppuyee("intro", "ESCAPE"))
+    assertEquals(nil, CadenceDB.touches.intro)
+    GetBindingAction = vrai
+end)

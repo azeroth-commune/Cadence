@@ -223,6 +223,7 @@ end
 function ns.Repartir()
   ns.pos = { liste = "intro", i = 0 }
   ns.aiguille, ns.dernierTir, ns.reels, ns.tirArrete = nil, nil, nil, false
+  ns.EcrireBoutons()
   ns.Rafraichir()
 end
 
@@ -642,19 +643,23 @@ function ns.Rafraichir()
   f.entree:SetPoint("CENTER", f, "TOPLEFT", CX - R, CY)
 
   f.explication:SetShown(not ns.enCombat)
-  f.explication:SetText(ns.Expliquer(arcs, genants))
+  local refus = ns.ExpliquerBoutons()
+  f.explication:SetText(ns.Expliquer(arcs, genants) .. (refus ~= "" and "\n" .. refus or ""))
+  if not InCombatLockdown() then
+    f.intro:ClearAllPoints()
+    f.intro:SetPoint("CENTER", f, "TOPLEFT", CX - R, bas - 58)
+  end
   f.centre:SetText(total > 0 and (sec(total) .. " s") or "")
   f.aide:SetText(#arcs > 0 and not f.auto and "par tour"
     or (f.auto and "par tir\n" or "") .. "Glisse un sort\nou une macro ici")
   f.aideIntro:SetShown(n == 0)
 end
 
-local function ouvrir()
-  if f then f:SetShown(not f:IsShown()); db().ouvert = f:IsShown(); ns.Rafraichir(); return end
+-- La fenêtre, créée au chargement même si elle reste fermée : elle porte les boutons, dont les touches marchent toujours.
+local function creer()
   f = AzerothCommune.Fenetre("CadenceFrame", "Cadence", 300, 480, { redimensionnable = false })
   -- Échap ne la ferme pas (elle reste ouverte en jouant) ; elle se rouvre au chargement si on l'avait laissée ouverte.
   tDeleteItem(UISpecialFrames, "CadenceFrame")
-  db().ouvert = true
   f.CloseButton:HookScript("OnClick", function() db().ouvert = false end)
   -- La toile, au-dessus du fond intérieur du cadre (qui cachait les traits) ; elle laisse passer la souris aux zones.
   f.toile = CreateFrame("Frame", nil, f)
@@ -721,7 +726,7 @@ local function ouvrir()
   f.explication:SetJustifyH("LEFT")
   f.explication:SetSpacing(2)
   f.centre = f.toile:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  f.centre:SetPoint("CENTER", f, "TOPLEFT", CX, CY + 8)
+  f.centre:SetPoint("CENTER", f, "TOPLEFT", CX, CY - 22) -- sous le bouton de la boucle
   f.aide = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.aide:SetPoint("TOP", f.centre, "BOTTOM", 0, -2)
   f.aideIntro = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -739,7 +744,20 @@ local function ouvrir()
   zone("boucle", "TOPLEFT", f, "TOPLEFT", CX - R - 20, CY + R + 20):SetSize(2 * R + 40, 2 * R + 40)
   zone("intro", "TOPLEFT", f, "TOPLEFT", CX - R - 20, CY - R - 20):SetSize(40, JAMBE - R + 10)
   f:HookScript("OnShow", ns.Rafraichir)
-  f:Show()
+  ns.CreerBoutons(f)
+  f.boucle:SetPoint("CENTER", f, "TOPLEFT", CX, CY + 12)
+  ns.EcrireBoutons()
+end
+
+local function ouvrir()
+  if InCombatLockdown() then -- elle porte des boutons de sorts : le jeu la fige en combat
+    UIErrorsFrame:AddMessage("Cadence : pas en combat.", 1, 0.3, 0.3)
+    return
+  end
+  if not f then creer() end
+  f:SetShown(not f:IsShown())
+  db().ouvert = f:IsShown()
+  ns.Rafraichir()
 end
 ns.Ouvrir = ouvrir
 
@@ -758,7 +776,11 @@ ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then
     if not chasseur() then db().lanceTir = nil end -- appris à tort avec la baguette
-    if db().ouvert then ouvrir() end
+    if not InCombatLockdown() then
+      db()
+      if not f then creer() end
+      if db().ouvert then f:Show() end
+    end
   elseif e == "PLAYER_EQUIPMENT_CHANGED" or e == "PLAYER_ENTERING_WORLD" then ns.Rafraichir() -- la vitesse de l'arme
   elseif e == "START_AUTOREPEAT_SPELL" then
     local s = ns.dernierSort
