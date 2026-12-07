@@ -329,17 +329,6 @@ local function point2(tex, x, y, taille, r, g, b)
   tex:SetColorTexture(r, g, b)
 end
 
--- Une barre verticale, de y0 (bas) à y1 (haut), rien si elle est trop courte. Un rectangle, pas une Line : une Line de
--- longueur presque nulle semble filer hors de la fenêtre (capture du 07/12).
-local function barre(nom, x, y0, y1, largeur, ...)
-  if y1 - y0 < 0.5 then return end
-  local tex = pris(nom, function() return f.toile:CreateTexture(nil, "ARTWORK") end)
-  tex:ClearAllPoints()
-  tex:SetPoint("BOTTOM", f, "TOPLEFT", x, y0)
-  tex:SetSize(largeur, y1 - y0)
-  tex:SetColorTexture(...)
-end
-
 -- Un instant écrit, en secondes depuis le début de l'intro : à droite du point (les sorts) ou à gauche, en bleu (les tirs).
 local function instant(t, x, y, gauche)
   local fs = pris(gauche and "instantsTirs" or "instants", function()
@@ -612,7 +601,11 @@ function ns.Rafraichir()
     if durees[i] > 0 then
       local function seg(t0, t1, r, g, b)
         if t1 - t0 < 0.01 then return end
-        barre("segments", CX - R, y(t0) + 1, y(t1) - 1, 4, r, g, b)
+        local l = pris("segments", function() return f.toile:CreateLine(nil, "ARTWORK") end)
+        l:SetStartPoint("TOPLEFT", f, CX - R, y(t0) + 1)
+        l:SetEndPoint("TOPLEFT", f, CX - R, y(t1) - 1)
+        l:SetThickness(4)
+        l:SetColorTexture(r, g, b)
       end
       seg(debuts[i], debuts[i] + incants[i], 1, 0.82, 0)
       seg(debuts[i] + incants[i], debuts[i] + durees[i], 0.75, 0.62, 0.2)
@@ -628,7 +621,11 @@ function ns.Rafraichir()
   if Ti > 0 then instant(Ti, CX - R + 22, CY) end -- l'entrée dans la boucle
   -- Les tirs de l'intro, à gauche de la jambe, à leur instant ; chacun précédé de sa visée (immobile).
   for _, t in ipairs(ns.introTirs or {}) do
-    barre("viseesIntro", CX - R - 20, y(math.max(t - VISEE, 0)), y(t), 6, 0.3, 0.8, 1, 0.4)
+    local l = pris("viseesIntro", function() return f.toile:CreateLine(nil, "ARTWORK") end)
+    l:SetStartPoint("TOPLEFT", f, CX - R - 20, y(math.max(t - VISEE, 0)))
+    l:SetEndPoint("TOPLEFT", f, CX - R - 20, y(t))
+    l:SetThickness(6)
+    l:SetColorTexture(0.3, 0.8, 1, 0.4)
     point2(pris("tirs", rond), CX - R - 20, y(t), 10, 0.3, 0.8, 1)
     instant(t, CX - R - 27, y(t), true)
   end
