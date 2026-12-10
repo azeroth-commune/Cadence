@@ -1,0 +1,7 @@
+package-as: Cadence
+ignore:
+  - tests
+  - .claude
+
+required-dependencies:
+  - azeroth-commune

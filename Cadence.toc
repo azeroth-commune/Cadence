@@ -1,7 +1,9 @@
 ## Interface: 16001
 ## Title: Cadence
+## Category: Combat
 ## Notes: Sa rotation dessinée en rho : une intro jouée une fois (la jambe), puis une boucle (le rond). Glisser un sort du grimoire sur le rond ou la jambe ; le tour dure la somme des sorts (incantation, ou 1,5 s de recharge globale). Clic droit sur un sort : le retirer. /cadence
 ## Version: 0.1.0
+## IconTexture: Interface\Icons\INV_Misc_PocketWatch_01
 ## Dependencies: AzerothCommune
 ## SavedVariablesPerCharacter: CadenceDB
 Cadence.lua
