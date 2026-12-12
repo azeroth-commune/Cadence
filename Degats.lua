@@ -82,23 +82,35 @@ function ns.Mesurer(sorts, familier, duree)
   ns.Rafraichir()
 end
 
--- Les dégâts du joueur par sort, au compteur du jeu, pour le combat qui vient de finir ; nil s'il n'en donne pas. Le jeu
--- range ceux du familier avec : ils sont rendus à part (familier), avec la durée du combat.
+-- Les dégâts du familier pendant le combat, lus au journal de combat : le compteur du jeu les range avec ceux du joueur,
+-- sans les marquer (isPet vide, vu le 12/12). Remis à zéro à l'entrée en combat.
+ns.familier = 0
+local function secret(x) return issecretvalue and issecretvalue(x) end
+local MIEN = (COMBATLOG_OBJECT_TYPE_PET or 0x1000) + (COMBATLOG_OBJECT_AFFILIATION_MINE or 1)
+local journal = CreateFrame("Frame")
+journal:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+journal:SetScript("OnEvent", function()
+  local _, sous, _, _, _, flags, _, _, _, _, _, a12, _, _, a15 = CombatLogGetCurrentEventInfo()
+  if secret(flags) or not flags or bit.band(flags, MIEN) ~= MIEN then return end
+  local d
+  if sous == "SWING_DAMAGE" then d = a12
+  elseif sous == "SPELL_DAMAGE" or sous == "SPELL_PERIODIC_DAMAGE" or sous == "RANGE_DAMAGE" then d = a15 end
+  if type(d) == "number" and not secret(d) then ns.familier = ns.familier + d end
+end)
+
+-- Les dégâts du joueur par sort, au compteur du jeu, pour le combat qui vient de finir ; nil s'il n'en donne pas. Avec
+-- ceux du familier (journal de combat) et la durée du combat.
 function ns.LireCompteur()
   local dm = C_DamageMeter
   if not (dm and dm.GetCombatSessionSourceFromType) then return nil end
   local ok, src = pcall(dm.GetCombatSessionSourceFromType, 1, 0, UnitGUID("player")) -- Current, DamageDone
   if not ok or not src or not src.combatSpells then return nil end
-  local sorts, familier = {}, 0
-  local function secret(x) return issecretvalue and issecretvalue(x) end
+  local sorts = {}
   for _, s in ipairs(src.combatSpells) do
     local id, d = s.spellID, s.totalAmount
-    local det = s.combatSpellDetails
-    local pet = det and det.isPet
-    if not (secret(id) or secret(d) or secret(pet)) then
-      if pet then familier = familier + d else sorts[id] = (sorts[id] or 0) + d end
-    end
+    if not (secret(id) or secret(d)) then sorts[id] = (sorts[id] or 0) + d end
   end
+  local familier = ns.familier
   local duree = dm.GetSessionDurationSeconds and dm.GetSessionDurationSeconds(1)
   if secret(duree) then duree = nil end
   return sorts, familier, duree

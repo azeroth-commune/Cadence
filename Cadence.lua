@@ -916,7 +916,7 @@ ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then
     if not chasseur() then db().lanceTir = nil end -- appris à tort avec la baguette
-    if not db().familierAPart then db().degats, db().tirs, db().familierAPart = nil, nil, true end -- mesurées avec le familier mêlé
+    if not db().familier2 then db().familier, db().familierAPart, db().familier2 = nil, nil, true end -- mesuré à 0 par isPet, vide en jeu
     if not InCombatLockdown() then
       db()
       if not f then creer() end
@@ -939,6 +939,7 @@ ev:SetScript("OnEvent", function(_, e, _, _, id)
     -- les lancers du combat : le sort qui l'engage est annoncé juste avant
     local s = ns.dernierSort
     ns.lancers = (s and GetTime() - s.t < 1) and { [s.id] = 1 } or {}
+    ns.familier = 0
     ns.Rafraichir() -- la vue de combat, épurée
   elseif e == "PLAYER_REGEN_ENABLED" then
     ns.enCombat = false
