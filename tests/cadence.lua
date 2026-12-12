@@ -372,3 +372,25 @@ test("DPS affiché sous la durée du tour, en construction", function()
     assertTrue(CadenceFrame.dpsBoucle:GetText():find("DPS") ~= nil)
     assertTrue(CadenceFrame.dpsIntro:GetText():find("DPS") ~= nil)
 end)
+
+test("Familier : ses dégâts mis à part, son DPS mesuré sur la durée des combats, ajouté aux deux parties s'il est là", function()
+    CadenceDB = { intro = { 1130 }, boucle = { 3044 } }
+    Cadence.enCombat = true
+    Cadence.lancers = {}
+    Cadence.Compter(3044)
+    Cadence.enCombat = false
+    Cadence.Mesurer({ [3044] = 60 }, 200, 10)
+    Cadence.Mesurer({}, 100, 20)
+    assertEquals(10, Cadence.Degats("familier")) -- 300 / 30 s
+    assertEquals(60, Cadence.Degats(3044))
+    local ue = UnitExists
+    UnitExists = function(u) if u == "pet" then return true end return ue(u) end
+    local deg = { [1130] = 30, [3044] = 60, familier = 10 }
+    local i, b = Cadence.Prevu(CadenceDB, function(id) return deg[id] end)
+    local i0, b0 = 30 / 1.5, 60 / select(2, Cadence.Calculer(CadenceDB.boucle))
+    deg.familier = nil
+    local _, _, mi, mb = Cadence.Prevu(CadenceDB, function(id) return deg[id] end)
+    UnitExists = ue
+    if Cadence.Arme() == 0 then assertEquals(i0 + 10, i); assertEquals(b0 + 10, b) end
+    assertTrue(mi and mb) -- familier là, jamais mesuré : « au moins »
+end)

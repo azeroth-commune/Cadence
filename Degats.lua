@@ -33,6 +33,10 @@ end
 function ns.Degats(id)
   if not (id and CadenceDB) then return nil end
   local degats, tirs = mesures()
+  if id == "familier" then -- son DPS, pas les dégâts d'un lancer
+    local m = CadenceDB.familier
+    return m and m.duree > 0 and m.total / m.duree or nil
+  end
   if id == TIR or id == BAGUETTE then
     local m, fiche = tirs[id], ns.Fiche()
     return m and fiche and m.ref > 0 and fiche * m.total / m.ref or nil
@@ -49,12 +53,19 @@ end
 
 -- À la sortie du combat : les dégâts de chaque sort lancé, lus au compteur du jeu, ajoutés aux mesures de la tenue. Un sort
 -- lancé sans dégâts (une marque, un buff) est mesuré à 0. sorts : { [id] = dégâts } (le compteur, ou un test).
-function ns.Mesurer(sorts)
+-- familier, duree : les dégâts du familier sur le combat et sa durée (il frappe sans que le rho y soit pour rien : on en
+-- garde le DPS, ajouté tel quel au DPS prévu).
+function ns.Mesurer(sorts, familier, duree)
   local lancers = ns.lancers
   ns.lancers = {}
   ns.avant = nil -- les mesures changent : l'écart d'avant n'a plus de sens
   if not (sorts and CadenceDB) then return end
   local degats, tirs = mesures()
+  if duree and duree > 0 and familier and (familier > 0 or UnitExists("pet")) then
+    local m = CadenceDB.familier or { total = 0, duree = 0 }
+    m.total, m.duree = m.total + familier, m.duree + duree
+    CadenceDB.familier = m
+  end
   local fiche = ns.Fiche()
   for id, n in pairs(lancers) do
     local d = sorts[id] or 0
@@ -71,16 +82,24 @@ function ns.Mesurer(sorts)
   ns.Rafraichir()
 end
 
--- Les dégâts du joueur par sort, au compteur du jeu, pour le combat qui vient de finir ; nil s'il n'en donne pas.
+-- Les dégâts du joueur par sort, au compteur du jeu, pour le combat qui vient de finir ; nil s'il n'en donne pas. Le jeu
+-- range ceux du familier avec : ils sont rendus à part (familier), avec la durée du combat.
 function ns.LireCompteur()
   local dm = C_DamageMeter
   if not (dm and dm.GetCombatSessionSourceFromType) then return nil end
   local ok, src = pcall(dm.GetCombatSessionSourceFromType, 1, 0, UnitGUID("player")) -- Current, DamageDone
   if not ok or not src or not src.combatSpells then return nil end
-  local sorts = {}
+  local sorts, familier = {}, 0
+  local function secret(x) return issecretvalue and issecretvalue(x) end
   for _, s in ipairs(src.combatSpells) do
     local id, d = s.spellID, s.totalAmount
-    if not (issecretvalue and (issecretvalue(id) or issecretvalue(d))) then sorts[id] = (sorts[id] or 0) + d end
+    local det = s.combatSpellDetails
+    local pet = det and det.isPet
+    if not (secret(id) or secret(d) or secret(pet)) then
+      if pet then familier = familier + d else sorts[id] = (sorts[id] or 0) + d end
+    end
   end
-  return sorts
+  local duree = dm.GetSessionDurationSeconds and dm.GetSessionDurationSeconds(1)
+  if secret(duree) then duree = nil end
+  return sorts, familier, duree
 end

@@ -228,7 +228,7 @@ function ns.Repartir()
 end
 
 -- Le DPS prévu de l'intro et de la boucle : les dégâts mesurés de tout ce que porte chaque partie, tirs automatiques
--- compris, divisés par sa durée (nil si elle n'en a pas). manqueIntro, manqueBoucle : une mesure manque
+-- compris, divisés par sa durée (nil si elle n'en a pas), plus le DPS du familier s'il est là. manqueIntro, manqueBoucle : une mesure manque
 -- (le DPS est alors « au moins »).
 -- degats(id) → dégâts moyens d'un lancer, ou nil.
 function ns.Prevu(d, degats)
@@ -264,7 +264,14 @@ function ns.Prevu(d, degats)
   local manqueI = manque
   manque = false
   local db_ = somme(d.boucle) + (#tirs > 0 and #tirs * deg(tir) or 0)
-  return Ti > 0 and di / Ti or nil, total > 0 and db_ / total or nil, manqueI, manque
+  local pI, pB = Ti > 0 and di / Ti or nil, total > 0 and db_ / total or nil
+  -- le familier frappe de lui-même : son DPS mesuré s'ajoute aux deux parties
+  if UnitExists("pet") then
+    local fam = degats("familier")
+    if fam then pI, pB = pI and pI + fam, pB and pB + fam
+    else manqueI, manque = true, true end
+  end
+  return pI, pB, manqueI, manque
 end
 
 local function sec(x) return (format("%.1f", x):gsub("%.", ",")) end
@@ -908,6 +915,7 @@ ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then
     if not chasseur() then db().lanceTir = nil end -- appris à tort avec la baguette
+    if not db().familierAPart then db().degats, db().tirs, db().familierAPart = nil, nil, true end -- mesurées avec le familier mêlé
     if not InCombatLockdown() then
       db()
       if not f then creer() end
