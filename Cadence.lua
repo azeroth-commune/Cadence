@@ -911,6 +911,7 @@ ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("STOP_AUTOREPEAT_SPELL")
 ev:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 ev:RegisterEvent("START_AUTOREPEAT_SPELL")
+ev:RegisterUnitEvent("UNIT_PET", "player")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then
@@ -921,7 +922,8 @@ ev:SetScript("OnEvent", function(_, e, _, _, id)
       if not f then creer() end
       if db().ouvert then f:Show() end
     end
-  elseif e == "PLAYER_EQUIPMENT_CHANGED" or e == "PLAYER_ENTERING_WORLD" then ns.Rafraichir() -- la vitesse de l'arme
+  elseif e == "PLAYER_EQUIPMENT_CHANGED" or e == "PLAYER_ENTERING_WORLD" or e == "UNIT_PET" then
+    ns.Rafraichir() -- la vitesse de l'arme ; le familier (son DPS)
   elseif e == "START_AUTOREPEAT_SPELL" then
     local s = ns.dernierSort
     if chasseur() and s and GetTime() - s.t < 0.1 and s.id ~= TIR then
