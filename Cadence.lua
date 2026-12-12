@@ -227,7 +227,61 @@ function ns.Repartir()
   ns.Rafraichir()
 end
 
+-- Le DPS prévu de l'intro et de la boucle : les dégâts mesurés de tout ce que porte chaque partie, tirs automatiques
+-- compris, divisés par sa durée (nil si elle n'en a pas). manqueIntro, manqueBoucle : une mesure manque
+-- (le DPS est alors « au moins »).
+-- degats(id) → dégâts moyens d'un lancer, ou nil.
+function ns.Prevu(d, degats)
+  degats = degats or ns.Degats
+  local arcs, total = ns.Calculer(d.boucle)
+  local auto = total == 0 and ns.TourTir() > 0
+  if auto then total = ns.TourTir() end
+  local bag = aBaguette(d)
+  local v = (chasseur() or auto or bag) and ns.Arme() or 0
+  if bag and v == 0 then v = GCD end
+  local tirs, introTirs = {}, {}
+  if total > 0 and v > 0 then tirs, introTirs = ns.Tirs(d.intro, arcs, total, v, nil, bag and estBaguette or nil) end
+  if auto then tirs = { 0 } end
+  local manque = false
+  local function deg(id)
+    local x = degats(id)
+    if not x then manque = true end
+    return x or 0
+  end
+  local tir = (bag or (auto and not chasseur())) and BAGUETTE or TIR
+  -- les sorts posés ; le Tir automatique et la baguette comptent par leurs tirs
+  local function somme(liste)
+    local s = 0
+    for _, e in ipairs(liste) do
+      local id = ns.Sort(e)
+      if id and id ~= TIR and id ~= BAGUETTE then s = s + deg(id) end
+    end
+    return s
+  end
+  local Ti = 0
+  for _, e in ipairs(d.intro) do Ti = Ti + ns.Info(e) end
+  local di = somme(d.intro) + (#introTirs > 0 and #introTirs * deg(tir) or 0)
+  local manqueI = manque
+  manque = false
+  local db_ = somme(d.boucle) + (#tirs > 0 and #tirs * deg(tir) or 0)
+  return Ti > 0 and di / Ti or nil, total > 0 and db_ / total or nil, manqueI, manque
+end
+
 local function sec(x) return (format("%.1f", x):gsub("%.", ",")) end
+
+-- Un DPS prévu en texte : « ≈ 85 DPS », « au moins 40 DPS » si une mesure manque, « ? DPS » sans aucune mesure ; avec
+-- l'écart du dernier changement (avant : le DPS d'avant), s'il est sûr.
+function ns.TexteDPS(dps, manque, avant, avantManque)
+  if not dps then return "" end
+  if manque and dps < 0.5 then return "|cff999999? DPS|r" end
+  local t = format(manque and "au moins %d DPS" or "≈ %d DPS", math.floor(dps + 0.5))
+  local e = avant and not manque and not avantManque and math.floor(dps - avant + 0.5)
+  if e and e ~= 0 then t = t .. format(e > 0 and "  |cff40ff40+%d|r" or "  |cffff4040%d|r", e) end
+  return t
+end
+
+-- Le DPS prévu d'avant un changement du rho, pour en montrer l'écart.
+local function noterAvant() ns.avant = { ns.Prevu(db()) } end
 
 -- En construction (hors combat), ce que le rond dit, en phrases : les sorts pas prêts quand ils reviennent, ceux dont
 -- l'incantation retarde le Tir automatique. genants : { [id] = true }.
@@ -359,6 +413,7 @@ local function clic(liste, i, x, y, a)
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     b:SetScript("PostClick", function(self, bouton, bas)
       if bouton ~= "RightButton" or bas or InCombatLockdown() then return end
+      noterAvant()
       table.remove(self.liste, self.i)
       ns.Repartir()
     end)
@@ -373,6 +428,22 @@ local function clic(liste, i, x, y, a)
         if a.recharge > GCD then
           GameTooltip:AddLine(format("Recharge %s s, revient après %s s", sec(a.recharge), sec(a.ecart)),
             a.tropTot and 1 or 0.6, a.tropTot and 0.2 or 1, a.tropTot and 0.2 or 0.6)
+        end
+      end
+      if not InCombatLockdown() then -- ce que son retrait ferait gagner ou perdre au DPS prévu
+        local d = db()
+        local sans = { intro = { unpack(d.intro) }, boucle = { unpack(d.boucle) } }
+        table.remove(sans[self.liste.cle], self.i)
+        local intro = self.liste.cle == "intro"
+        local p0, p1 = { ns.Prevu(d) }, { ns.Prevu(sans) }
+        local k = intro and 1 or 2
+        local a, b = p0[k], p1[k]
+        if a and b and not p0[k + 2] and not p1[k + 2] and math.abs(b - a) >= 0.5 then
+          GameTooltip:AddLine(format("Le retirer : %s%d DPS (%s)", b > a and "+" or "", math.floor(b - a + 0.5),
+            intro and "intro" or "boucle"),
+            b > a and 0.25 or 1, b > a and 1 or 0.25, 0.25)
+        elseif ns.Sort(self.id) and not ns.Degats(ns.Sort(self.id)) and ns.Sort(self.id) ~= TIR then
+          GameTooltip:AddLine("Dégâts pas encore mesurés : lance-le en combat", 0.6, 0.6, 0.6)
         end
       end
       if ns.LanceTir(self.id) and ns.Sort(self.id) ~= TIR then
@@ -491,6 +562,7 @@ function ns.Deposer(liste, avant)
   local id = tenu()
   if not id then return end
   ClearCursor()
+  noterAvant()
   table.insert(liste, avant or #liste + 1, id)
   ns.Repartir()
 end
@@ -701,6 +773,10 @@ function ns.Rafraichir()
     f.intro:SetPoint("CENTER", f, "TOPLEFT", CX - R, bas - 58)
   end
   f.centre:SetText(total > 0 and (sec(total) .. " s") or "")
+  local pI, pB, mI, mB = ns.Prevu(d)
+  local av = ns.avant or {}
+  f.dpsBoucle:SetText(not ns.enCombat and ns.TexteDPS(pB, mB, av[2], av[4]) or "")
+  f.dpsIntro:SetText(not ns.enCombat and ns.TexteDPS(pI, mI, av[1], av[3]) or "")
   f.aide:SetText(#arcs > 0 and not f.auto and "par tour"
     or (f.auto and "par tir\n" or "") .. "Glisse un sort\nou une macro ici")
   f.aideIntro:SetShown(n == 0)
@@ -780,6 +856,8 @@ local function creer()
   f.centre:SetPoint("CENTER", f, "TOPLEFT", CX, CY - 22) -- sous le bouton de la boucle
   f.aide = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.aide:SetPoint("TOP", f.centre, "BOTTOM", 0, -2)
+  f.dpsBoucle = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.dpsBoucle:SetPoint("TOP", f.aide, "BOTTOM", 0, -2)
   f.aideIntro = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.aideIntro:SetPoint("LEFT", f, "TOPLEFT", CX - R + 10, CY - JAMBE + 10)
   f.aideIntro:SetText("Intro : glisse un sort\nou une macro sur la jambe")
@@ -797,6 +875,8 @@ local function creer()
   f:HookScript("OnShow", ns.Rafraichir)
   ns.CreerBoutons(f)
   f.boucle:SetPoint("CENTER", f, "TOPLEFT", CX, CY + 12)
+  f.dpsIntro = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.dpsIntro:SetPoint("LEFT", f.intro, "RIGHT", 8, 0)
   ns.EcrireBoutons()
 end
 
@@ -844,9 +924,21 @@ ev:SetScript("OnEvent", function(_, e, _, _, id)
   elseif e == "STOP_AUTOREPEAT_SPELL" then ns.tirArrete = true; ns.Rafraichir() -- plus de tir à venir
   elseif e == "SPELL_UPDATE_COOLDOWN" then ns.Recharges()
   elseif e == "UNIT_SPELLCAST_CHANNEL_START" then ns.NoterCanal()
-  elseif e == "PLAYER_REGEN_DISABLED" then ns.enCombat = true; ns.Rafraichir() -- la vue de combat, épurée
-  elseif e == "PLAYER_REGEN_ENABLED" then ns.enCombat = false; ns.Repartir()
-  else ns.dernierSort = { id = id, t = GetTime() }; ns.Lance(id) end
+  elseif e == "PLAYER_REGEN_DISABLED" then
+    ns.enCombat = true
+    -- les lancers du combat : le sort qui l'engage est annoncé juste avant
+    local s = ns.dernierSort
+    ns.lancers = (s and GetTime() - s.t < 1) and { [s.id] = 1 } or {}
+    ns.Rafraichir() -- la vue de combat, épurée
+  elseif e == "PLAYER_REGEN_ENABLED" then
+    ns.enCombat = false
+    ns.Repartir()
+    C_Timer.After(1, function() ns.Mesurer(ns.LireCompteur()) end) -- le compteur du jeu, plus secret hors combat
+  else
+    ns.dernierSort = { id = id, t = GetTime() }
+    if ns.enCombat then ns.Compter(id) end
+    ns.Lance(id)
+  end
 end)
 
 SLASH_CADENCE1 = "/cadence"

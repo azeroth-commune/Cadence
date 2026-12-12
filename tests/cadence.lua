@@ -321,3 +321,54 @@ test("Sorts cliquables : un clic lance le sort, la macro ou le tir ; clic droit 
     assertEquals("macro", boutons()[75]:GetAttribute("type1")) -- le bouton resservi change d'action
     assertEquals(nil, boutons()[75]:GetAttribute("spell1"))
 end)
+
+test("Mesurer : dégâts par lancer, gardés par tenue ; un sort lancé sans dégâts vaut 0 ; « ? » sans mesure", function()
+    CadenceDB = { intro = {}, boucle = {} }
+    Cadence.enCombat = true
+    Cadence.lancers = {}
+    Cadence.Compter(1978); Cadence.Compter(1978); Cadence.Compter(1130)
+    Cadence.enCombat = false
+    Cadence.Mesurer({ [1978] = 300, [99] = 50 })
+    assertEquals(150, Cadence.Degats(1978))
+    assertEquals(0, Cadence.Degats(1130))
+    assertEquals(nil, Cadence.Degats(3044))
+    local tenue = Cadence.Tenue
+    Cadence.Tenue = function() return "autre" end
+    assertEquals(nil, Cadence.Degats(1978)) -- une autre tenue : à remesurer
+    Cadence.Tenue = tenue
+    assertEquals(150, Cadence.Degats(1978)) -- la remettre les retrouve
+end)
+
+test("Prevu : dégâts de l'intro et de la boucle divisés par leur durée ; « au moins » si une mesure manque", function()
+    CadenceDB = { intro = { 1130 }, boucle = { 3044, 1978 } }
+    local deg = { [1130] = 30, [3044] = 60, [1978] = 90 }
+    local i, b, mi, mb = Cadence.Prevu(CadenceDB, function(id) return deg[id] end)
+    local _, total = Cadence.Calculer(CadenceDB.boucle)
+    -- sans tireur ni baguette dans le simulateur, pas de tirs à ajouter quand l'arme n'a pas de vitesse
+    if Cadence.Arme() == 0 or select(2, UnitClass("player")) ~= "HUNTER" then
+      assertEquals(30 / 1.5, i)
+      assertEquals(150 / total, b)
+    end
+    assertTrue(not mi and not mb)
+    deg[1978] = nil
+    _, _, mi, mb = Cadence.Prevu(CadenceDB, function(id) return deg[id] end)
+    assertTrue(not mi and mb)
+end)
+
+test("TexteDPS : arrondi, « au moins », « ? », écart signé seulement si sûr", function()
+    assertEquals("≈ 85 DPS", Cadence.TexteDPS(84.6, false))
+    assertEquals("au moins 40 DPS", Cadence.TexteDPS(40, true, 30, false))
+    assertEquals("|cff999999? DPS|r", Cadence.TexteDPS(0, true))
+    assertEquals("≈ 85 DPS  |cff40ff40+10|r", Cadence.TexteDPS(85, false, 75, false))
+    assertEquals("≈ 70 DPS  |cffff4040-5|r", Cadence.TexteDPS(70, false, 75, false))
+    assertEquals("", Cadence.TexteDPS(nil))
+end)
+
+test("DPS affiché sous la durée du tour, en construction", function()
+    CadenceDB = { intro = { 1130 }, boucle = { 3044 }, degats = {} }
+    CadenceDB.degats[Cadence.Tenue()] = { [3044] = { total = 120, n = 2 }, [1130] = { total = 30, n = 1 } }
+    if not CadenceFrame:IsShown() then SlashCmdList.CADENCE("") end
+    Cadence.Rafraichir()
+    assertTrue(CadenceFrame.dpsBoucle:GetText():find("DPS") ~= nil)
+    assertTrue(CadenceFrame.dpsIntro:GetText():find("DPS") ~= nil)
+end)

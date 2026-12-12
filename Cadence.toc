@@ -8,3 +8,4 @@
 ## SavedVariablesPerCharacter: CadenceDB
 Cadence.lua
 Boutons.lua
+Degats.lua
