@@ -5,6 +5,7 @@
 ## Version: 0.1.0
 ## IconTexture: Interface\Icons\INV_Misc_PocketWatch_01
 ## Dependencies: AzerothCommune
+## X-Curse-Project-ID: 1869257
 ## SavedVariablesPerCharacter: CadenceDB
 Cadence.lua
 Boutons.lua

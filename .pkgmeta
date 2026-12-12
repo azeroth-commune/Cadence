@@ -1,6 +1,7 @@
 package-as: Cadence
 ignore:
   - tests
+  - docs
   - .claude
 
 required-dependencies:
