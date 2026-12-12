@@ -8,8 +8,11 @@ local boutons = {}
 -- La macro d'une liste du rho : { texte, sequence (nil s'il n'y a pas de suite), etapes = { id… }, refus = { nom… } }.
 -- Les sorts en suite ; devant, ce qui se rejoue sans dommage à chaque appui (/petattack, /startattack) ; derrière, le Tir
 -- automatique ou la baguette (« ! » : relancé sans s'arrêter). Une macro qu'on ne sait pas mettre en suite est refusée.
+-- survol : chaque ligne vise d'abord l'ennemi sous la souris, sinon la cible ([@mouseover,harm,nodead][]).
 -- ponytail: les sorts par leur nom, donc au plus haut rang connu.
-function ns.Suite(liste)
+local SURVOL = "[@mouseover,harm,nodead][] "
+function ns.Suite(liste, survol)
+  local c = survol and SURVOL or ""
   local devant, noms, etapes, derriere, refus, vu = {}, {}, {}, {}, {}, {}
   local function ligne(t, l) if not vu[l] then vu[l] = true; t[#t + 1] = l end end
   local function etape(nom, id) noms[#noms + 1] = nom; etapes[#etapes + 1] = id or 0 end
@@ -21,9 +24,10 @@ function ns.Suite(liste)
       for l in (corps or ""):gmatch("[^\r\n]+") do
         local cmd, reste = l:match("^%s*(/%S+)%s*(.-)%s*$")
         cmd = cmd and cmd:lower()
-        if cmd == "/petattack" or cmd == "/startattack" then av[#av + 1] = l
+        if cmd == "/petattack" or cmd == "/startattack" then
+          av[#av + 1] = (survol and reste == "") and cmd .. " " .. SURVOL:sub(1, -2) or l
         elseif (cmd == "/cast" or cmd == "/lancer") and reste ~= "" and not reste:find("[%[;,]") then
-          if reste:sub(1, 1) == "!" then ap[#ap + 1] = "/cast " .. reste else sorts[#sorts + 1] = reste end
+          if reste:sub(1, 1) == "!" then ap[#ap + 1] = "/cast " .. c .. reste else sorts[#sorts + 1] = reste end
         elseif cmd then ok = false end -- une condition, un changement de cible… : pas dans une suite
       end
       if ok and #sorts <= 1 then
@@ -31,7 +35,7 @@ function ns.Suite(liste)
         if sorts[1] then etape(sorts[1], ns.Sort(e)) end
         for _, l in ipairs(ap) do ligne(derriere, l) end
       else refus[#refus + 1] = m end
-    elseif e == TIR or e == BAGUETTE then ligne(derriere, "/cast !" .. ns.Nom(e))
+    elseif e == TIR or e == BAGUETTE then ligne(derriere, "/cast " .. c .. "!" .. ns.Nom(e))
     else etape(ns.Nom(e), e) end
   end
   local s = { etapes = etapes, refus = refus }
@@ -39,7 +43,7 @@ function ns.Suite(liste)
   for _, l in ipairs(devant) do lignes[#lignes + 1] = l end
   if #noms > 0 then
     s.sequence = "reset=combat/target " .. table.concat(noms, ", ")
-    lignes[#lignes + 1] = "/castsequence " .. s.sequence
+    lignes[#lignes + 1] = "/castsequence " .. c .. s.sequence
   end
   for _, l in ipairs(derriere) do lignes[#lignes + 1] = l end
   s.texte = table.concat(lignes, "\n")
@@ -53,7 +57,7 @@ local function suite(cle)
   if cle == "boucle" and #liste == 0 and ns.TourTir() > 0 then
     liste = { select(2, UnitClass("player")) == "HUNTER" and TIR or BAGUETTE }
   end
-  return ns.Suite(liste), liste[1]
+  return ns.Suite(liste, CadenceDB and CadenceDB.survol), liste[1]
 end
 
 -- Ce que les boutons ne savent pas jouer, en phrases (sous le rho, en construction).
@@ -73,6 +77,7 @@ end
 -- Réécrit les macros et les touches, hors combat (boutons sécurisés).
 function ns.EcrireBoutons()
   if InCombatLockdown() or not CadenceDB then return end
+  if CadenceFrame and CadenceFrame.survol then CadenceFrame.survol:SetChecked(CadenceDB.survol or false) end
   for cle, b in pairs(boutons) do
     local s, premier = suite(cle)
     b.suite, b.premier = s, premier
@@ -194,6 +199,27 @@ function ns.CreerBoutons(f)
     end)
     return b
   end
+  -- La case « Sous la souris », hors combat seulement : les deux boutons visent l'ennemi survolé avant la cible.
+  local survol = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  f.survol = survol
+  survol:SetSize(24, 24)
+  survol:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -26)
+  survol.texte = survol:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  survol.texte:SetPoint("LEFT", survol, "RIGHT", 0, 1)
+  survol.texte:SetText("Sous la souris")
+  survol:SetScript("OnClick", function(self)
+    if InCombatLockdown() then self:SetChecked(CadenceDB.survol or false); return end
+    CadenceDB.survol = self:GetChecked() or nil
+    ns.EcrireBoutons()
+  end)
+  survol:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Sous la souris")
+    GameTooltip:AddLine("Les boutons de l'intro et de la boucle lancent sur l'ennemi sous la souris s'il y en a un, sinon sur la cible.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  survol:SetScript("OnLeave", GameTooltip_Hide)
+  survol:SetScript("OnShow", function(self) self:SetChecked(CadenceDB and CadenceDB.survol or false) end)
   f.boucle = creer("boucle", "La boucle", "CadenceBoucle", 40)
   f.intro = creer("intro", "L'intro", "CadenceIntro", 34)
 end
@@ -206,6 +232,7 @@ ev:SetScript("OnEvent", function(_, e)
   if not f then return end
   if e == "PLAYER_REGEN_DISABLED" then -- juste avant que le jeu fige la fenêtre : ni croix ni déplacement en combat
     capteur:Hide()
+    f.survol:Hide()
     f:StopMovingOrSizing()
     f:RegisterForDrag()
     f.CloseButton:Disable()
@@ -213,6 +240,7 @@ ev:SetScript("OnEvent", function(_, e)
   elseif e == "PLAYER_REGEN_ENABLED" then
     f:RegisterForDrag("LeftButton")
     f.CloseButton:Enable()
+    f.survol:Show()
   end
   ns.EcrireBoutons()
 end)

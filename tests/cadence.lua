@@ -394,3 +394,25 @@ test("Familier : ses dégâts mis à part, son DPS mesuré sur la durée des com
     if Cadence.Arme() == 0 then assertEquals(i0 + 10, i); assertEquals(b0 + 10, b) end
     assertTrue(mi and mb) -- familier là, jamais mesuré : « au moins »
 end)
+
+test("Sous la souris : chaque ligne des boutons vise d'abord l'ennemi survolé ; la case réécrit les boutons", function()
+    local vrai = GetMacroInfo
+    GetMacroInfo = function(n) return n, 1, "/petattack\n/cast Marque du chasseur" end
+    local s = Cadence.Suite({ "m:Attaque !", 3044, 75 }, true)
+    GetMacroInfo = vrai
+    local l = { strsplit("\n", s.texte) }
+    assertEquals("/petattack [@mouseover,harm,nodead][]", l[1])
+    assertEquals("/castsequence [@mouseover,harm,nodead][] reset=combat/target Marque du chasseur, " .. Cadence.Nom(3044), l[2])
+    assertEquals("/cast [@mouseover,harm,nodead][] !" .. Cadence.Nom(75), l[3])
+    CadenceDB = { intro = {}, boucle = { 3044 } }
+    if not CadenceFrame:IsShown() then SlashCmdList.CADENCE("") end
+    Cadence.EcrireBoutons()
+    assertTrue(CadenceFrame.survol:IsShown())
+    assertTrue(not CadenceFrame.survol:GetChecked())
+    CadenceFrame.survol:Click()
+    assertTrue(CadenceDB.survol)
+    assertTrue(CadenceBoucle:GetAttribute("macrotext1"):find("@mouseover", 1, true) ~= nil)
+    CadenceFrame.survol:Click()
+    assertEquals(nil, CadenceDB.survol)
+    assertTrue(CadenceBoucle:GetAttribute("macrotext1"):find("@mouseover", 1, true) == nil)
+end)
