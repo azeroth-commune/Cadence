@@ -373,6 +373,13 @@ local function pris(nom, creer)
   return p[p.n]
 end
 
+-- Les encres du dessin (le carnet du socle) : l'incantation en ambre vif, le reste de la recharge globale en ambre pâle, les
+-- tirs automatiques en bleu, ce qui cloche en rouge. Opaques : les segments d'un trait se chevauchent.
+local AC = AzerothCommune
+local TRACE, GRADUATION = { 0.77, 0.72, 0.70 }, { 0.62, 0.55, 0.52 } -- le rond et la jambe ; les secondes
+local VIF, PALE = { 0.83, 0.58, 0.22 }, { AC.Couleur("ambre_clair") }
+local BLEU, ROUGE = { AC.Couleur("bleu") }, { AC.Couleur("rouge") }
+
 -- Un disque (carré blanc sous un masque rond).
 local function rond()
   local tex = f.toile:CreateTexture(nil, "OVERLAY")
@@ -393,12 +400,12 @@ end
 -- Un instant écrit, en secondes depuis le début de l'intro : à droite du point (les sorts) ou à gauche, en bleu (les tirs).
 local function instant(t, x, y, gauche)
   local fs = pris(gauche and "instantsTirs" or "instants", function()
-    return f.toile:CreateFontString(nil, "OVERLAY", gauche and "NumberFontNormalSmall" or "GameFontHighlightSmall")
+    return AC.Texte(f.toile, gauche and "CarnetEtiquette" or "CarnetPetit")
   end)
   fs:ClearAllPoints()
   fs:SetPoint(gauche and "RIGHT" or "LEFT", f, "TOPLEFT", x, y)
   fs:SetText(gauche and sec(t) or (sec(t) .. " s"))
-  if gauche then fs:SetTextColor(0.3, 0.8, 1) end
+  if gauche then fs:SetTextColor(AC.Couleur("ardoise")) end
 end
 
 -- Le bouton d'un sort posé, invisible sur son icône : clic = le lancer, clic droit = le retirer (hors combat), et la vraie
@@ -478,21 +485,21 @@ local function icone(liste, i, x, y, a)
   local b = pris("icones", function()
     local b = CreateFrame("Button", nil, f.toile)
     b:SetSize(28, 28)
-    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex = AC.Icone(b, 28)
     b.tex:SetAllPoints()
-    b.bord = b:CreateTexture(nil, "OVERLAY")
-    b.bord:SetPoint("TOPLEFT", -2, 2)
-    b.bord:SetPoint("BOTTOMRIGHT", 2, -2)
-    b.bord:SetColorTexture(1, 0.1, 0.1, 0.9)
-    b.bord:SetDrawLayer("BACKGROUND")
-    b.etat = b:CreateTexture(nil, "BACKGROUND", nil, -1) -- doré : le sort joué ; blanc : le suivant
-    b.etat:SetPoint("TOPLEFT", -5, 5)
-    b.etat:SetPoint("BOTTOMRIGHT", 5, -5)
-    b.duree = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    b.duree:SetPoint("BOTTOM", 0, -10)
+    b.bord = AC.Signe(b, "icone", 32, "rouge", "BACKGROUND")
+    b.bord:SetPoint("CENTER")
+    b.etat = AC.Signe(b, "icone", 38, "ambre", "BACKGROUND") -- ambre : le sort joué ; prune : le suivant
+    b.etat:SetDrawLayer("BACKGROUND", -1)
+    b.etat:SetPoint("CENTER")
+    b.duree = AC.Texte(b, "CarnetEtiquette")
+    b.duree:SetTextColor(AC.Couleur("encre"))
+    b.duree:SetPoint("TOP", b, "BOTTOM", 0, -1)
     b:EnableMouse(false) -- un dessin : la souris est à son bouton (clic)
     b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.cd:SetAllPoints()
+    b.cd:SetSwipeTexture("Interface\\AddOns\\AzerothCommune\\media\\icone") -- arrondie comme l'icône
+    b.cd:SetSwipeColor(0, 0, 0, 0.7)
     return b
   end)
   b.id = liste[i]
@@ -505,7 +512,7 @@ local function icone(liste, i, x, y, a)
   local fait = ns.pos.liste == liste.cle and ns.pos.i == i
   local suivant = l == liste.cle and k == i
   b.etat:SetShown(fait or suivant)
-  if fait then b.etat:SetColorTexture(1, 0.82, 0, 1) else b.etat:SetColorTexture(1, 1, 1, 0.8) end
+  if fait then b.etat:SetVertexColor(unpack(VIF)) else b.etat:SetVertexColor(AC.Couleur("prune")) end
   b:ClearAllPoints()
   b:SetPoint("CENTER", f, "TOPLEFT", x, y)
 end
@@ -516,22 +523,16 @@ local function encre(liste, pos, x, y)
     local b = CreateFrame("Button", nil, f.toile)
     b:SetSize(14, 14)
     b:SetFrameLevel(f.toile:GetFrameLevel() + 5) -- au-dessus des icônes serrées
-    local cadre = b:CreateTexture(nil, "BACKGROUND")
-    cadre:SetPoint("TOPLEFT", -1, 1)
-    cadre:SetPoint("BOTTOMRIGHT", 1, -1)
-    cadre:SetColorTexture(0.7, 0.7, 0.7, 0.9)
-    local fond = b:CreateTexture(nil, "ARTWORK")
-    fond:SetAllPoints()
-    fond:SetColorTexture(0.08, 0.08, 0.08, 1)
+    AC.Signe(b, "case", 18, "carte", "BACKGROUND"):SetPoint("CENTER")
+    AC.Signe(b, "case-bord", 18, "taupe", "ARTWORK"):SetPoint("CENTER")
     -- le + : deux traits
     for _, t in ipairs({ { 8, 2 }, { 2, 8 } }) do
       local l = b:CreateTexture(nil, "OVERLAY")
       l:SetSize(t[1], t[2])
       l:SetPoint("CENTER")
-      l:SetColorTexture(1, 0.82, 0)
+      l:SetColorTexture(AC.Couleur("prune"))
     end
-    b:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
-    b:GetHighlightTexture():SetVertexColor(1, 0.82, 0, 0.5)
+    AC.Signe(b, "case", 18, "rose", "HIGHLIGHT"):SetPoint("CENTER")
     b:SetScript("OnReceiveDrag", function(self) ns.Deposer(self.liste, self.pos) end)
     b:SetScript("OnClick", function(self) ns.Deposer(self.liste, self.pos) end)
     b:SetScript("OnEnter", function(self)
@@ -621,8 +622,8 @@ function ns.Rafraichir()
     for _, k in ipairs({ -T, 0, T }) do if a1 < b2 + k and b1 + k < a2 then return true end end
   end
 
-  -- Le rond de base, gris comme la jambe, toujours là, même vide.
-  trait("fond", 0, T, false, R, 3, function() return 0.45, 0.45, 0.45 end)
+  -- Le rond de base, pâle comme la jambe, toujours là, même vide.
+  trait("fond", 0, T, false, R, 3, function() return unpack(TRACE) end)
 
   -- Une graduation par seconde du tour, à l'intérieur du rond.
   for t = 1, math.ceil(total) - 1 do
@@ -632,23 +633,22 @@ function ns.Rafraichir()
     l:SetStartPoint("TOPLEFT", f, x0, y0)
     l:SetEndPoint("TOPLEFT", f, x1, y1)
     l:SetThickness(2)
-    l:SetColorTexture(0.8, 0.8, 0.8)
+    l:SetColorTexture(unpack(GRADUATION))
   end
 
   -- Le rond : chaque sort part au début de son arc (le premier pile à l'entrée, en haut de la jambe) ; l'arc est son
-  -- incantation en doré vif, puis le reste de la recharge globale en doré pâle ; rouge s'il revient trop tôt.
+  -- incantation en ambre vif, puis le reste de la recharge globale en ambre pâle ; rouge s'il revient trop tôt.
   for _, a in ipairs(arcs) do
     local fin = a.debut + a.duree - (#arcs > 1 and pas * 2 or 0) -- une petite coupure entre deux arcs
     trait("points", a.debut, fin, false, R, 4, function(t)
-      if a.tropTot and not ns.enCombat then return 1, 0.2, 0.2 end
-      if t < a.debut + a.incant then return 1, 0.82, 0 end
-      return 0.75, 0.62, 0.2
+      if a.tropTot and not ns.enCombat then return unpack(ROUGE) end
+      return unpack(t < a.debut + a.incant and VIF or PALE)
     end)
   end
   -- L'attente (temps perdu à attendre une recharge) : un tiret gris fin juste avant le sort attendu.
   for _, a in ipairs(arcs) do
     if a.attente > 0.05 then
-      trait("attentes", a.debut - a.attente + pas, a.debut - pas, true, R, 2, function() return 0.6, 0.6, 0.6, 0.8 end)
+      trait("attentes", a.debut - a.attente + pas, a.debut - pas, true, R, 2, function() return AC.Couleur("taupe") end)
     end
   end
   for i, a in ipairs(arcs) do
@@ -672,8 +672,7 @@ function ns.Rafraichir()
     if a.recharge > GCD and k < 4 and not ns.enCombat then
       k = k + 1
       trait("recharges", a.debut, a.debut + math.min(a.recharge, 2 * T), false, R - 18 - 7 * (k - 1), 2, function(t)
-        if t - a.debut >= a.ecart then return 1, 0.25, 0.25 end
-        return 0.65, 0.55, 0.95, 0.8 -- violet : le bleu est aux tirs automatiques
+        return AC.Couleur(t - a.debut >= a.ecart and "rouge" or "mauve") -- mauve : le bleu est aux tirs automatiques
       end)
     end
   end
@@ -697,23 +696,22 @@ function ns.Rafraichir()
       for _, a in ipairs(arcs) do
         if a.incant > 0 and chevauche(t - VISEE, t, a.debut, a.debut + a.incant) then gene = true; genants[a.id] = true end
       end
-      local r, g, b = 0.3, 0.8, 1
-      if gene and not ns.enCombat then r, g, b = 1, 0.25, 0.25 end
+      local r, g, b = unpack(gene and not ns.enCombat and ROUGE or BLEU)
       trait("visees", t - VISEE, t, false, R + 18, 6, function() return r, g, b, 0.4 end) -- la visée : une zone pâle
       local x, y = point(t % T, T, R + 18)
       point2(pris("tirs", rond), x, y, 10, r, g, b)
     end
   end
 
-  -- Debug : les vrais tirs du combat, petits disques blancs à l'extérieur, là où était l'aiguille quand ils sont partis.
+  -- Debug : les vrais tirs du combat, petits disques prune à l'extérieur, là où était l'aiguille quand ils sont partis.
   for _, t in ipairs(ns.reels or {}) do
     local x, y = point(t, T, R + 30)
-    point2(pris("reels", rond), x, y, 5, 1, 1, 1)
+    point2(pris("reels", rond), x, y, 5, AC.Couleur("prune"))
   end
 
   -- La jambe : l'intro, lue de bas en haut, à l'échelle du temps comme le rond (la même, sauf si elle ne tient pas : on la
-  -- resserre). Chaque sort part au bas de son segment ; le segment est son incantation en doré vif, puis le reste de la
-  -- recharge globale en doré pâle ; le dernier mène à l'entrée du rond.
+  -- resserre). Chaque sort part au bas de son segment ; le segment est son incantation en ambre vif, puis le reste de la
+  -- recharge globale en ambre pâle ; le dernier mène à l'entrée du rond.
   local n = #d.intro
   local debuts, durees, incants, Ti = {}, {}, {}, 0
   for i, e in ipairs(d.intro) do
@@ -729,16 +727,16 @@ function ns.Rafraichir()
   local empiles, dernierY, xs = 0, nil, {}
   for i = 1, n do
     if durees[i] > 0 then
-      local function seg(t0, t1, r, g, b)
+      local function seg(t0, t1, encre)
         if t1 - t0 < 0.01 then return end
         local l = pris("segments", function() return f.toile:CreateLine(nil, "ARTWORK") end)
         l:SetStartPoint("TOPLEFT", f, CX - R, y(t0) + 1)
         l:SetEndPoint("TOPLEFT", f, CX - R, y(t1) - 1)
         l:SetThickness(4)
-        l:SetColorTexture(r, g, b)
+        l:SetColorTexture(unpack(encre))
       end
-      seg(debuts[i], debuts[i] + incants[i], 1, 0.82, 0)
-      seg(debuts[i] + incants[i], debuts[i] + durees[i], 0.75, 0.62, 0.2)
+      seg(debuts[i], debuts[i] + incants[i], VIF)
+      seg(debuts[i] + incants[i], debuts[i] + durees[i], PALE)
     end
     -- deux sorts au même instant (une macro sans temps) : côte à côte, vers la gauche
     local yi = y(debuts[i])
@@ -755,8 +753,8 @@ function ns.Rafraichir()
     l:SetStartPoint("TOPLEFT", f, CX - R - 20, y(math.max(t - VISEE, 0)))
     l:SetEndPoint("TOPLEFT", f, CX - R - 20, y(t))
     l:SetThickness(6)
-    l:SetColorTexture(0.3, 0.8, 1, 0.4)
-    point2(pris("tirs", rond), CX - R - 20, y(t), 10, 0.3, 0.8, 1)
+    l:SetColorTexture(AC.Couleur("bleu", 0.4))
+    point2(pris("tirs", rond), CX - R - 20, y(t), 10, unpack(BLEU))
     instant(t, CX - R - 27, y(t), true)
   end
   -- Les encres de l'intro, en construction, sur la jambe : sous le premier sort, entre deux sorts, et avant l'entrée.
@@ -800,23 +798,22 @@ local function creer()
   f.toile:SetFrameLevel(f:GetFrameLevel() + 10)
   f.jambe = f.toile:CreateTexture(nil, "BACKGROUND")
   f.jambe:SetWidth(3)
-  f.jambe:SetColorTexture(0.45, 0.45, 0.45)
+  f.jambe:SetColorTexture(unpack(TRACE))
   f.entree = rond()
   f.entree:SetSize(8, 8)
-  f.entree:SetColorTexture(1, 1, 1)
+  f.entree:SetColorTexture(AC.Couleur("prune"))
   -- L'aiguille : un trait du centre au rond, et un point au bout ; elle tourne tant que la boucle est en cours.
   f.aiguille = f.toile:CreateLine(nil, "ARTWORK") -- sous la durée du tour
   f.aiguille:SetThickness(2)
-  f.aiguille:SetColorTexture(1, 1, 1, 0.7)
   f.bout = rond()
   f.bout:SetSize(9, 9)
-  f.bout:SetColorTexture(1, 1, 1)
+  f.bout:SetColorTexture(AC.Couleur("prune"))
   f.predits = {}
   local function predit(i)
     if not f.predits[i] then
       f.predits[i] = rond()
       f.predits[i]:SetSize(10, 10)
-      f.predits[i]:SetColorTexture(0.3, 0.8, 1)
+      f.predits[i]:SetColorTexture(unpack(BLEU))
     end
     return f.predits[i]
   end
@@ -827,8 +824,8 @@ local function creer()
     f.bout:SetShown(tn ~= nil)
     local n = 0
     if tn then
-      -- au bout de l'arc : le sort suivant est en retard, l'aiguille passe à l'orange
-      f.aiguille:SetColorTexture(1, attend and 0.55 or 1, attend and 0.1 or 1, attend and 0.9 or 0.7)
+      -- au bout de l'arc : le sort suivant est en retard, l'aiguille passe à l'ambre
+      if attend then f.aiguille:SetColorTexture(unpack(VIF)) else f.aiguille:SetColorTexture(AC.Couleur("prune", 0.75)) end
       local x, y = point(tn % total, total, R - 6)
       f.aiguille:SetStartPoint("TOPLEFT", f, CX, CY)
       f.aiguille:SetEndPoint("TOPLEFT", f, x, y)
@@ -853,18 +850,18 @@ local function creer()
     for i = n + 1, #f.predits do f.predits[i]:Hide() end
   end)
   -- L'explication, en construction seulement : à droite de la jambe, sous le rond.
-  f.explication = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.explication = AC.Texte(f.toile)
   f.explication:SetPoint("TOPLEFT", f, "TOPLEFT", CX - R + 62, CY - R - 34)
   f.explication:SetWidth(2 * R - 12)
   f.explication:SetJustifyH("LEFT")
   f.explication:SetSpacing(2)
-  f.centre = f.toile:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  f.centre = AC.Texte(f.toile, "CarnetTitre")
   f.centre:SetPoint("CENTER", f, "TOPLEFT", CX, CY - 22) -- sous le bouton de la boucle
-  f.aide = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.aide = AC.Texte(f.toile, "CarnetMentionPetite")
   f.aide:SetPoint("TOP", f.centre, "BOTTOM", 0, -2)
-  f.dpsBoucle = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.dpsBoucle = AC.Texte(f.toile)
   f.dpsBoucle:SetPoint("TOP", f.aide, "BOTTOM", 0, -2)
-  f.aideIntro = f.toile:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.aideIntro = AC.Texte(f.toile, "CarnetMentionPetite")
   f.aideIntro:SetPoint("LEFT", f, "TOPLEFT", CX - R + 10, CY - JAMBE + 10)
   f.aideIntro:SetText("Intro : glisse un sort\nou une macro sur la jambe")
   f.aideIntro:SetJustifyH("LEFT")
@@ -881,7 +878,7 @@ local function creer()
   f:HookScript("OnShow", ns.Rafraichir)
   ns.CreerBoutons(f)
   f.boucle:SetPoint("CENTER", f, "TOPLEFT", CX, CY + 12)
-  f.dpsIntro = f.toile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.dpsIntro = AC.Texte(f.toile)
   f.dpsIntro:SetPoint("LEFT", f.intro, "RIGHT", 8, 0)
   ns.EcrireBoutons()
 end

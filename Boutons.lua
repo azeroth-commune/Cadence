@@ -2,6 +2,7 @@
 -- appui par sort, par une /castsequence réécrite hors combat : elle bute sur un sort pas prêt, et repart du début en sortie
 -- de combat et au changement de cible. Sa touche, choisie en le survolant hors combat, passe devant celle des barres.
 local _, ns = ...
+local AC = AzerothCommune
 local TIR, BAGUETTE = 75, 5019
 local boutons = {}
 
@@ -167,15 +168,14 @@ function ns.CreerBoutons(f)
     b:RegisterForClicks("AnyDown", "AnyUp")
     b:SetAttribute("useOnKeyDown", GetCVarBool("ActionButtonUseKeyDown"))
     b:SetAttribute("type1", "macro")
-    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex = AC.Icone(b, taille)
     b.tex:SetAllPoints()
-    local bord = b:CreateTexture(nil, "BACKGROUND")
-    bord:SetPoint("TOPLEFT", -2, 2)
-    bord:SetPoint("BOTTOMRIGHT", 2, -2)
-    bord:SetColorTexture(1, 0.82, 0)
+    AC.Signe(b, "icone", taille + 5, "prune", "BACKGROUND"):SetPoint("CENTER")
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.cd:SetAllPoints()
+    b.cd:SetSwipeTexture("Interface\\AddOns\\AzerothCommune\\media\\icone") -- arrondie comme l'icône
+    b.cd:SetSwipeColor(0, 0, 0, 0.7)
     local haut = CreateFrame("Frame", nil, b) -- la touche, au-dessus de la recharge
     haut:SetAllPoints()
     haut:SetFrameLevel(b.cd:GetFrameLevel() + 1)
@@ -200,13 +200,11 @@ function ns.CreerBoutons(f)
     return b
   end
   -- La case « Sous la souris », hors combat seulement : les deux boutons visent l'ennemi survolé avant la cible.
-  local survol = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  local survol = AC.Case(f)
   f.survol = survol
-  survol:SetSize(24, 24)
-  survol:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -26)
-  survol.texte = survol:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  survol.texte:SetPoint("LEFT", survol, "RIGHT", 0, 1)
-  survol.texte:SetText("Sous la souris")
+  survol:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -36)
+  survol.Text:SetFontObject("CarnetPetit")
+  survol.Text:SetText("Sous la souris")
   survol:SetScript("OnClick", function(self)
     if InCombatLockdown() then self:SetChecked(CadenceDB.survol or false); return end
     CadenceDB.survol = self:GetChecked() or nil
