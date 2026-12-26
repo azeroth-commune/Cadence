@@ -158,9 +158,12 @@ test("DebutTir : le départ du Tir automatique joue celui de l'intro et prévoit
     Cadence.Repartir()
     Cadence.vitesse = 2.5
     Cadence.Lance(19434)
+    local t0 = GetTime()
     Cadence.DebutTir()
     assertEquals(2, Cadence.pos.i)
-    assertTrue(math.abs(Cadence.dernierTir + (Cadence.vitesse or 0) - (GetTime() + 0.5)) < 0.01) -- vitesse relue par le rendu
+    local prevu = Cadence.dernierTir + (Cadence.vitesse or 0) -- vitesse relue par le rendu
+    -- entre l'appel et maintenant : le rendu prend le temps qu'il veut (machine chargée)
+    assertTrue(prevu >= t0 + 0.5 - 0.001 and prevu <= GetTime() + 0.5 + 0.001)
 end)
 
 test("Canalisation : sa durée, apprise par son nom, fait son arc ; l'aiguille part à son début", function()
@@ -392,7 +395,7 @@ test("Familier : ses dégâts mis à part, son DPS mesuré sur la durée des com
     local _, _, mi, mb = Cadence.Prevu(CadenceDB, function(id) return deg[id] end)
     UnitExists = ue
     if Cadence.Arme() == 0 then assertEquals(i0 + 10, i); assertEquals(b0 + 10, b) end
-    assertTrue(mi and mb) -- familier là, jamais mesuré : « au moins »
+    assertTrue(not mi and not mb) -- familier là, pas mesurable : le DPS du joueur seul, l'écart d'un changement reste affiché
 end)
 
 test("Sous la souris : chaque ligne des boutons vise d'abord l'ennemi survolé ; la case réécrit les boutons", function()
@@ -415,4 +418,30 @@ test("Sous la souris : chaque ligne des boutons vise d'abord l'ennemi survolé ;
     CadenceFrame.survol:Click()
     assertEquals(nil, CadenceDB.survol)
     assertTrue(CadenceBoucle:GetAttribute("macrotext1"):find("@mouseover", 1, true) == nil)
+end)
+
+test("Familier absent du compteur : aucune mesure à 0 ; le journal de combat, interdit par le jeu, n'est pas écouté", function()
+    local dm, pet, exists = C_DamageMeter, UnitGUID("player"), UnitGUID
+    local total
+    C_DamageMeter = {
+        GetCombatSessionSourceFromType = function(_, _, guid)
+            if guid == "Pet-1" then return total and { totalAmount = total } or nil end
+            return { combatSpells = { { spellID = 3044, totalAmount = 60 } } }
+        end,
+        GetSessionDurationSeconds = function() return 10 end,
+    }
+    UnitGUID = function(u) if u == "pet" then return "Pet-1" end return u == "player" and pet or exists(u) end
+    local ok, err = pcall(function()
+        CadenceDB = { intro = {}, boucle = { 3044 } }
+        Cadence.lancers = { [3044] = 1 }
+        Cadence.Mesurer(Cadence.LireCompteur())
+        assertNil(CadenceDB.familier)
+        assertEquals(60, Cadence.Degats(3044))
+        total = 50
+        Cadence.Mesurer(Cadence.LireCompteur())
+        assertEquals(5, Cadence.Degats("familier"))
+    end)
+    C_DamageMeter, UnitGUID = dm, exists
+    assert(ok, err)
+    assertNil(Cadence.familier)
 end)

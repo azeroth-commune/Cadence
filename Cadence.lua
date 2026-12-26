@@ -268,8 +268,7 @@ function ns.Prevu(d, degats)
   -- le familier frappe de lui-même : son DPS mesuré s'ajoute aux deux parties
   if UnitExists("pet") then
     local fam = degats("familier")
-    if fam then pI, pB = pI and pI + fam, pB and pB + fam
-    else manqueI, manque = true, true end
+    if fam then pI, pB = pI and pI + fam, pB and pB + fam end -- pas mesurable : le DPS est celui du joueur seul
   end
   return pI, pB, manqueI, manque
 end
@@ -916,7 +915,8 @@ ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:SetScript("OnEvent", function(_, e, _, _, id)
   if e == "PLAYER_LOGIN" then
     if not chasseur() then db().lanceTir = nil end -- appris à tort avec la baguette
-    if not db().familier2 then db().familier, db().familierAPart, db().familier2 = nil, nil, true end -- mesuré à 0 par isPet, vide en jeu
+    local m = db().familier
+    if m and m.total == 0 then db().familier = nil end -- mesuré à 0 par le journal de combat, interdit par le jeu
     if not InCombatLockdown() then
       db()
       if not f then creer() end
@@ -939,7 +939,6 @@ ev:SetScript("OnEvent", function(_, e, _, _, id)
     -- les lancers du combat : le sort qui l'engage est annoncé juste avant
     local s = ns.dernierSort
     ns.lancers = (s and GetTime() - s.t < 1) and { [s.id] = 1 } or {}
-    ns.familier = 0
     ns.Rafraichir() -- la vue de combat, épurée
   elseif e == "PLAYER_REGEN_ENABLED" then
     ns.enCombat = false

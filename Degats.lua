@@ -61,7 +61,7 @@ function ns.Mesurer(sorts, familier, duree)
   ns.avant = nil -- les mesures changent : l'écart d'avant n'a plus de sens
   if not (sorts and CadenceDB) then return end
   local degats, tirs = mesures()
-  if duree and duree > 0 and familier and (familier > 0 or UnitExists("pet")) then
+  if duree and duree > 0 and familier then
     local m = CadenceDB.familier or { total = 0, duree = 0 }
     m.total, m.duree = m.total + familier, m.duree + duree
     CadenceDB.familier = m
@@ -82,24 +82,20 @@ function ns.Mesurer(sorts, familier, duree)
   ns.Rafraichir()
 end
 
--- Les dégâts du familier pendant le combat, lus au journal de combat : le compteur du jeu les range avec ceux du joueur,
--- sans les marquer (isPet vide, vu le 12/12). Remis à zéro à l'entrée en combat.
-ns.familier = 0
 local function secret(x) return issecretvalue and issecretvalue(x) end
-local MIEN = (COMBATLOG_OBJECT_TYPE_PET or 0x1000) + (COMBATLOG_OBJECT_AFFILIATION_MINE or 1)
-local journal = CreateFrame("Frame")
-journal:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-journal:SetScript("OnEvent", function()
-  local _, sous, _, _, _, flags, _, _, _, _, _, a12, _, _, a15 = CombatLogGetCurrentEventInfo()
-  if secret(flags) or not flags or bit.band(flags, MIEN) ~= MIEN then return end
-  local d
-  if sous == "SWING_DAMAGE" then d = a12
-  elseif sous == "SPELL_DAMAGE" or sous == "SPELL_PERIODIC_DAMAGE" or sous == "RANGE_DAMAGE" then d = a15 end
-  if type(d) == "number" and not secret(d) then ns.familier = ns.familier + d end
-end)
+
+-- Les dégâts du familier au compteur, s'il y est une source à part (pas vérifié en jeu : scénario cadence-familier-2) ; nil
+-- sinon. Le journal de combat est interdit aux add-ons sur Forever (refus à chaque chargement, vu le 20/12), et le compteur ne
+-- marque pas les sorts du familier parmi ceux du joueur (isPet vide, vu le 12/12).
+local function lireFamilier(dm)
+  local guid = UnitGUID("pet")
+  local ok, src = pcall(dm.GetCombatSessionSourceFromType, 1, 0, guid)
+  local d = guid and ok and src and src.totalAmount
+  if d and not secret(d) and d > 0 then return d end
+end
 
 -- Les dégâts du joueur par sort, au compteur du jeu, pour le combat qui vient de finir ; nil s'il n'en donne pas. Avec
--- ceux du familier (journal de combat) et la durée du combat.
+-- ceux du familier (nil : pas mesurables) et la durée du combat.
 function ns.LireCompteur()
   local dm = C_DamageMeter
   if not (dm and dm.GetCombatSessionSourceFromType) then return nil end
@@ -110,8 +106,7 @@ function ns.LireCompteur()
     local id, d = s.spellID, s.totalAmount
     if not (secret(id) or secret(d)) then sorts[id] = (sorts[id] or 0) + d end
   end
-  local familier = ns.familier
   local duree = dm.GetSessionDurationSeconds and dm.GetSessionDurationSeconds(1)
   if secret(duree) then duree = nil end
-  return sorts, familier, duree
+  return sorts, lireFamilier(dm), duree
 end
